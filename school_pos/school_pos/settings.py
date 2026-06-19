@@ -48,6 +48,7 @@ ALLOWED_HOSTS = [
     "localhost",  # For local testing
     "127.0.0.1",  # Loopback address
     ".ngrok-free.dev", # Allow ngrok subdomains for testing
+    ".railway.app",  # Railway deployment
 ]
 
 # ============================================================================
@@ -325,16 +326,20 @@ CSRF_TRUSTED_ORIGINS = [
     "http://127.0.0.1",
     "http://127.0.0.1:8000",
     'https://grafting-demote-cruelly.ngrok-free.dev',
+    "https://*.railway.app",
 ]
 
 # ============================================================================
 # SECURITY SETTINGS (for LAN only)
 # ============================================================================
 # For production, set these to True and use HTTPS
-SECURE_SSL_REDIRECT = False
+SECURE_SSL_REDIRECT = not DEBUG
 SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_SECURITY_POLICY = False  # Allow Electron app to load resources
 X_FRAME_OPTIONS = "ALLOWALL"  # Allow framing (Electron uses embedded windows)
+
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
 
 # ============================================================================
 # LOGGING CONFIGURATION
