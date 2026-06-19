@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+﻿import { useState, useEffect, useRef } from 'react'
 import { Navigate } from 'react-router-dom'
 import PageHeader from '../components/PageHeader'
 import ActionButton from '../components/ActionButton'
@@ -372,7 +372,7 @@ export default function SchoolConfigPage() {
                         className={inputClass}
                       />
                     ) : (
-                      <span className="font-medium text-gray-800">{config?.email || 'info@sagaycitycollege.edu.ph'}</span>
+                      <span className="font-medium text-gray-800">{config?.email || 'info@schoolms.local'}</span>
                     )}
                   </div>
                   <div className={rowClass}>

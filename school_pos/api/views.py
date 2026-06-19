@@ -2,6 +2,7 @@ from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.throttling import AnonRateThrottle
 from rest_framework.authtoken.models import Token
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
@@ -46,10 +47,15 @@ from .serializers import (
 )
 
 
+class LoginRateThrottle(AnonRateThrottle):
+    rate = "10/hour"
+
+
 class LoginViewSet(viewsets.ViewSet):
     """User login endpoint with case-insensitive username support"""
 
     permission_classes = [AllowAny]
+    throttle_classes = [LoginRateThrottle]
 
     @action(detail=False, methods=["post"])
     def login(self, request):
@@ -127,9 +133,21 @@ class LoginViewSet(viewsets.ViewSet):
         """Update current user profile"""
         user = request.user
 
-        # Update allowed fields
+        # Require current password for sensitive changes
         if "email" in request.data:
+            old_password = request.data.get("old_password")
+            if not old_password:
+                return Response(
+                    {"error": "Current password is required to change email"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if not user.check_password(old_password):
+                return Response(
+                    {"error": "Current password is incorrect"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             user.email = request.data["email"]
+
         if "first_name" in request.data:
             user.first_name = request.data["first_name"]
         if "last_name" in request.data:
@@ -1395,7 +1413,9 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
         from django.db import transaction
 
         student_id = request.data.get("student_id")
+        total_tuition = request.data.get("total_tuition")
         amount = request.data.get("amount")
+        amount_paid = request.data.get("amount_paid")
         payment_method = request.data.get("payment_method", "Cash")
         description = request.data.get("description", "")
         gcash_number = request.data.get("gcash_number", "")
@@ -1403,9 +1423,74 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
         check_number = request.data.get("check_number", "")
         check_bank = request.data.get("check_bank", "")
 
-        if not student_id or not amount:
+        if not student_id:
             return Response(
-                {"error": "student_id and amount are required"},
+                {"error": "student_id is required"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            student = Student.objects.get(id=student_id)
+        except Student.DoesNotExist:
+            return Response(
+                {"error": "Student not found"}, status=status.HTTP_404_NOT_FOUND
+            )
+
+        # Handle initial tuition setup (from enrollment) vs payment
+        if total_tuition is not None:
+            # Initial tuition setup mode — set student's balance to total_tuition minus amount_paid
+            try:
+                total = Decimal(str(total_tuition))
+                paid = Decimal(str(amount_paid or 0))
+            except:
+                return Response(
+                    {"error": "Invalid total_tuition or amount_paid"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if paid > total:
+                return Response(
+                    {"error": "Amount paid cannot exceed total tuition"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            student.tuition_balance = total - paid
+            student.tuition_fee = total
+            student.save()
+
+            # Create an initial payment record if amount_paid > 0
+            if paid > 0:
+                method_map = {
+                    "cash": "Cash", "gcash": "GCash", "check": "Bank Transfer",
+                    "bank_transfer": "Bank Transfer", "card": "Credit/Debit Card",
+                }
+                method = method_map.get(payment_method.lower(), "Cash")
+                payment = TuitionPayment.objects.create(
+                    student=student,
+                    amount=paid,
+                    method=method,
+                    remarks=description or "Initial payment upon enrollment",
+                )
+            else:
+                payment = None
+
+            return Response(
+                {
+                    "id": payment.id if payment else None,
+                    "student_id": student.id,
+                    "student_name": f"{student.first_name} {student.last_name}",
+                    "total_tuition": float(total),
+                    "amount_paid": float(paid),
+                    "remaining_balance": float(student.tuition_balance),
+                    "is_initial_setup": True,
+                },
+                status=status.HTTP_201_CREATED,
+            )
+
+        # Normal payment mode
+        if not amount:
+            return Response(
+                {"error": "amount is required"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -1416,18 +1501,10 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
                 {"error": "Invalid amount"}, status=status.HTTP_400_BAD_REQUEST
             )
 
-        try:
-            student = Student.objects.get(id=student_id)
-        except Student.DoesNotExist:
-            return Response(
-                {"error": "Student not found"}, status=status.HTTP_404_NOT_FOUND
-            )
-
         # Store previous balance for receipt
         previous_balance = float(student.tuition_balance)
 
         with transaction.atomic():
-            # Create the payment record
             # Map frontend payment method to model choices
             method_map = {
                 "cash": "Cash",

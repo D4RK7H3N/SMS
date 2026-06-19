@@ -1,8 +1,8 @@
-Copyright (c) 2026 Sagay City College Inc.
+﻿Copyright © 2026 School Management System
 
 All rights reserved.
 
-This software is the proprietary property of Sagay City College Inc.
+This software is the proprietary property of School Management System
 ("SCCI") and is made available under a non-exclusive, non-transferable
 license for internal use only.
 

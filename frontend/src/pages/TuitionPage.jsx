@@ -2,11 +2,12 @@ import { useState, useEffect, useMemo } from 'react'
 import PageHeader from '../components/PageHeader'
 import ActionButton from '../components/ActionButton'
 import { financeAPI, studentsAPI } from '../services/api'
+import { useSchoolConfig } from '../contexts/SchoolConfigContext'
 import {
   Search, Plus, Download, GraduationCap, Receipt, AlertCircle,
-  Loader2, Check, X, Eye, Edit, Trash2, AlertTriangle,
+  Loader2, Check, X, FileText, Edit, Trash2, AlertTriangle,
   ChevronLeft, ChevronRight, Filter, CreditCard,
-  Banknote, Calendar, User, BookOpen, Loader, Clock
+  Banknote, Calendar, User, BookOpen, Clock, Printer
 } from 'lucide-react'
 import PesoSign from '../components/PesoSign'
 
@@ -25,10 +26,12 @@ const schoolYears = () => {
 }
 
 export default function TuitionPage() {
+  const { schoolConfig } = useSchoolConfig()
   const [loading, setLoading] = useState(true)
   const [tuitionRecords, setTuitionRecords] = useState([])
   const [filteredTuition, setFilteredTuition] = useState([])
   const [students, setStudents] = useState([])
+  const [payments, setPayments] = useState([])
   const [toast, setToast] = useState(null)
 
   const [search, setSearch] = useState('')
@@ -39,9 +42,10 @@ export default function TuitionPage() {
 
   const [showAddModal, setShowAddModal] = useState(false)
   const [showEditModal, setShowEditModal] = useState(false)
-  const [showViewModal, setShowViewModal] = useState(false)
+  const [showSOAModal, setShowSOAModal] = useState(false)
   const [editingRecord, setEditingRecord] = useState(null)
-  const [viewingRecord, setViewingRecord] = useState(null)
+  const [soaRecord, setSoaRecord] = useState(null)
+  const [soaPayments, setSoaPayments] = useState([])
   const [selectedStudent, setSelectedStudent] = useState(null)
   const [studentSearch, setStudentSearch] = useState('')
   const [studentDropdownOpen, setStudentDropdownOpen] = useState(false)
@@ -65,13 +69,15 @@ export default function TuitionPage() {
   const fetchData = async () => {
     try {
       setLoading(true)
-      const [tuitionData, studentsData] = await Promise.all([
+      const [tuitionData, studentsData, paymentsData] = await Promise.all([
         financeAPI.getTuition().catch(() => []),
-        studentsAPI.getAll().catch(() => [])
+        studentsAPI.getAll().catch(() => []),
+        financeAPI.getPayments().catch(() => [])
       ])
 
       const allTuition = Array.isArray(tuitionData) ? tuitionData : (tuitionData.results || [])
       const allStudents = Array.isArray(studentsData) ? studentsData : (studentsData.results || [])
+      const allPayments = Array.isArray(paymentsData) ? paymentsData : (paymentsData.results || [])
 
       const studentMap = {}
       allStudents.forEach(s => {
@@ -120,6 +126,7 @@ export default function TuitionPage() {
 
       setTuitionRecords(records)
       setStudents(allStudents)
+      setPayments(allPayments)
     } catch (error) {
       console.error('Error fetching tuition data:', error)
       showToast('Failed to load tuition records', 'error')
@@ -295,9 +302,44 @@ export default function TuitionPage() {
     }
   }
 
-  const handleViewRecord = (record) => {
-    setViewingRecord(record)
-    setShowViewModal(true)
+  const handleOpenSOA = (record) => {
+    const studentPayments = payments
+      .filter(p => p.student_id === record.student_id)
+      .sort((a, b) => new Date(a.payment_date || a.created_at || 0) - new Date(b.payment_date || b.created_at || 0))
+
+    setSoaRecord(record)
+    setSoaPayments(studentPayments)
+    setShowSOAModal(true)
+  }
+
+  const handlePrintSOA = () => {
+    window.print()
+  }
+
+  const handleSettleBalance = async () => {
+    if (!soaRecord) return
+    setSaving(true)
+    try {
+      const payload = {
+        student_id: parseInt(soaRecord.student_id),
+        school_year: soaRecord.school_year,
+        total_tuition: soaRecord.total_tuition,
+        amount_paid: soaRecord.total_tuition,
+        payment_date: new Date().toISOString().split('T')[0],
+        payment_method: 'Cash',
+        notes: 'Balance settled - end of school year'
+      }
+      await financeAPI.updateTuition(soaRecord.id, payload)
+      setShowSOAModal(false)
+      setSoaRecord(null)
+      showToast('Balance settled successfully')
+      fetchData()
+    } catch (err) {
+      console.error('Settle balance error:', err)
+      showToast('Failed to settle balance', 'error')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const handleExportCSV = () => {
@@ -479,9 +521,9 @@ export default function TuitionPage() {
                         </td>
                         <td className="px-4 py-3.5">
                           <div className="flex items-center justify-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <button onClick={() => handleViewRecord(record)}
-                              className="p-2 hover:bg-blue-50 rounded-lg text-blue-600 transition-colors" title="View">
-                              <Eye size={15} />
+                            <button onClick={() => handleOpenSOA(record)}
+                              className="p-2 hover:bg-blue-50 rounded-lg text-blue-600 transition-colors" title="Statement of Account">
+                              <FileText size={15} />
                             </button>
                             <button onClick={() => handleOpenEdit(record)}
                               className="p-2 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-600 transition-colors" title="Edit">
@@ -584,7 +626,7 @@ export default function TuitionPage() {
                 <div className="mb-4 p-3 bg-blue-50 rounded-xl flex items-center gap-2">
                   <User size={14} className="text-blue-600" />
                   <span className="text-sm text-blue-700">
-                    <strong>{viewingRecord?.studentName || editingRecord.studentName}</strong> (LRN: {editingRecord.lrn})
+                    <strong>{soaRecord?.studentName || editingRecord.studentName}</strong> (LRN: {editingRecord.lrn})
                   </span>
                 </div>
               )}
@@ -663,94 +705,161 @@ export default function TuitionPage() {
         </div>
       )}
 
-      {showViewModal && viewingRecord && (
+      {showSOAModal && soaRecord && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setShowViewModal(false)} />
-          <div className="relative bg-white rounded-2xl shadow-2xl z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto">
-            <div className="sticky top-0 bg-white border-b border-gray-100 px-6 py-4 flex items-center justify-between rounded-t-2xl z-10">
+          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setShowSOAModal(false)} />
+          <div className="relative bg-white rounded-2xl shadow-2xl z-10 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+            <div className="sticky top-0 bg-white border-b border-gray-100 px-6 py-4 flex items-center justify-between rounded-t-2xl z-10 no-print">
               <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
-                <Eye size={18} className="text-blue-600" /> Tuition Details
+                <FileText size={18} className="text-blue-600" /> Statement of Account
               </h2>
-              <button onClick={() => setShowViewModal(false)} className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors">
-                <X size={18} />
-              </button>
+              <div className="flex items-center gap-2">
+                <button onClick={handlePrintSOA} className="p-2 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-600 transition-colors" title="Print">
+                  <Printer size={18} />
+                </button>
+                <button onClick={() => setShowSOAModal(false)} className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors">
+                  <X size={18} />
+                </button>
+              </div>
             </div>
-            <div className="p-6">
-              <div className="flex items-center gap-4 mb-6">
-                <div className="w-14 h-14 bg-gradient-to-br from-blue-500 to-blue-600 rounded-2xl flex items-center justify-center text-white font-bold text-lg">
-                  {(viewingRecord.studentName || '?')[0]?.toUpperCase()}
+            <div className="p-6 sm:p-8 soa-content">
+              <div className="text-center mb-6 border-b-2 border-gray-200 pb-4">
+                <h1 className="text-xl font-bold text-gray-900">{schoolConfig?.school_name || 'My School'}</h1>
+                <p className="text-sm text-gray-500">{schoolConfig?.address_line1 || ''}{schoolConfig?.address_line2 ? ', ' + schoolConfig?.address_line2 : ''}</p>
+                <p className="text-sm text-gray-500">Contact: {schoolConfig?.contact_number || 'N/A'} | Email: {schoolConfig?.email || 'N/A'}</p>
+                <h2 className="text-lg font-bold text-gray-800 mt-3">STATEMENT OF ACCOUNT</h2>
+                <p className="text-xs text-gray-400">As of {new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 mb-6">
+                <div>
+                  <p className="text-xs text-gray-400 uppercase tracking-wide">Student Name</p>
+                  <p className="font-semibold text-gray-900">{soaRecord.studentName}</p>
                 </div>
                 <div>
-                  <p className="font-semibold text-gray-900 text-lg">{viewingRecord.studentName}</p>
-                  <p className="text-sm text-gray-500">LRN: {viewingRecord.lrn}</p>
+                  <p className="text-xs text-gray-400 uppercase tracking-wide">LRN</p>
+                  <p className="font-semibold text-gray-900">{soaRecord.lrn}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-400 uppercase tracking-wide">Grade Level</p>
+                  <p className="text-gray-700">{soaRecord.grade}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-gray-400 uppercase tracking-wide">School Year</p>
+                  <p className="text-gray-700">{soaRecord.school_year || 'N/A'}</p>
                 </div>
               </div>
 
-              <div className="space-y-3 mb-6">
-                <div className="flex items-center justify-between py-2 border-b border-gray-100">
-                  <span className="text-sm text-gray-500 flex items-center gap-2"><BookOpen size={13} /> Grade Level</span>
-                  <span className="text-sm font-medium text-gray-800">{viewingRecord.grade}</span>
+              <div className="bg-gray-50 rounded-xl p-4 mb-6">
+                <h3 className="font-semibold text-gray-700 mb-3 flex items-center gap-2">
+                  <PesoSign size={14} className="text-blue-600" /> Tuition Summary
+                </h3>
+                <div className="grid grid-cols-3 gap-4 text-center mb-3">
+                  <div className="bg-white rounded-lg p-3 border border-gray-100">
+                    <p className="text-xs text-gray-500 mb-1">Total Tuition</p>
+                    <p className="text-lg font-bold text-gray-800">₱{soaRecord.total_tuition?.toLocaleString() || 0}</p>
+                  </div>
+                  <div className="bg-white rounded-lg p-3 border border-gray-100">
+                    <p className="text-xs text-gray-500 mb-1">Total Paid</p>
+                    <p className="text-lg font-bold text-green-600">₱{soaRecord.amount_paid?.toLocaleString() || 0}</p>
+                  </div>
+                  <div className="bg-white rounded-lg p-3 border border-gray-100">
+                    <p className="text-xs text-gray-500 mb-1">Outstanding Balance</p>
+                    <p className={`text-lg font-bold ${soaRecord.balance > 0 ? 'text-red-600' : 'text-green-600'}`}>
+                      ₱{soaRecord.balance?.toLocaleString() || 0}
+                    </p>
+                  </div>
                 </div>
-                <div className="flex items-center justify-between py-2 border-b border-gray-100">
-                  <span className="text-sm text-gray-500 flex items-center gap-2"><Calendar size={13} /> School Year</span>
-                  <span className="text-sm font-medium text-gray-800">{viewingRecord.school_year || 'N/A'}</span>
-                </div>
-                <div className="flex items-center justify-between py-2 border-b border-gray-100">
-                  <span className="text-sm text-gray-500 flex items-center gap-2"><CreditCard size={13} /> Payment Method</span>
-                  <span className="text-sm font-medium text-gray-800">{viewingRecord.payment_method || 'N/A'}</span>
-                </div>
-                {viewingRecord.payment_date && (
-                  <div className="flex items-center justify-between py-2 border-b border-gray-100">
-                    <span className="text-sm text-gray-500 flex items-center gap-2"><Calendar size={13} /> Last Payment Date</span>
-                    <span className="text-sm font-medium text-gray-800">{new Date(viewingRecord.payment_date).toLocaleDateString()}</span>
+                {soaRecord.balance > 0 && (
+                  <div className="text-center mt-2">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-50 text-red-700 rounded-lg text-sm font-medium">
+                      <AlertCircle size={14} /> Remaining Balance: ₱{soaRecord.balance.toLocaleString()}
+                    </span>
                   </div>
                 )}
               </div>
 
-              <div className="bg-gray-50 rounded-xl p-4 mb-4">
-                <h4 className="text-sm font-semibold text-gray-700 mb-3 flex items-center gap-2">
-                  <PesoSign size={14} className="text-blue-600" /> Tuition Summary
-                </h4>
-                <div className="grid grid-cols-3 gap-3 text-center mb-4">
-                  <div>
-                    <p className="text-xs text-gray-500 mb-1">Total Tuition</p>
-                    <p className="text-base font-bold text-gray-800">₱{viewingRecord.total_tuition?.toLocaleString() || 0}</p>
+              <div className="mb-6">
+                <h3 className="font-semibold text-gray-700 mb-3 flex items-center gap-2">
+                  <Receipt size={14} className="text-blue-600" /> Payment History
+                </h3>
+                {soaPayments.length === 0 ? (
+                  <div className="text-center py-6 bg-gray-50 rounded-xl">
+                    <Receipt size={24} className="mx-auto text-gray-300 mb-2" />
+                    <p className="text-sm text-gray-400">No individual payment records found</p>
+                    <p className="text-xs text-gray-300 mt-1">Total amount paid: ₱{soaRecord.amount_paid?.toLocaleString() || 0}</p>
                   </div>
-                  <div>
-                    <p className="text-xs text-gray-500 mb-1">Amount Paid</p>
-                    <p className="text-base font-bold text-green-600">₱{viewingRecord.amount_paid?.toLocaleString() || 0}</p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-gray-200 text-left text-gray-500 uppercase tracking-wider">
+                          <th className="pb-2 font-semibold">Date</th>
+                          <th className="pb-2 font-semibold">Reference</th>
+                          <th className="pb-2 font-semibold">Method</th>
+                          <th className="pb-2 font-semibold text-right">Amount</th>
+                          <th className="pb-2 font-semibold text-right">Running Balance</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {soaPayments.map((p, i) => {
+                          const runningBal = soaRecord.total_tuition - soaPayments.slice(0, i + 1).reduce((s, x) => s + (parseFloat(x.amount) || 0), 0)
+                          return (
+                            <tr key={p.id || i} className="hover:bg-gray-50">
+                              <td className="py-2.5 text-gray-700">{p.payment_date ? new Date(p.payment_date).toLocaleDateString() : 'N/A'}</td>
+                              <td className="py-2.5 text-gray-700 font-mono">{p.reference_number || p.reference || `#${p.id}`}</td>
+                              <td className="py-2.5 text-gray-700">{p.payment_method || 'Cash'}</td>
+                              <td className="py-2.5 text-right text-green-600 font-medium">₱{(parseFloat(p.amount) || 0).toLocaleString()}</td>
+                              <td className={`py-2.5 text-right font-medium ${runningBal > 0 ? 'text-red-600' : 'text-green-600'}`}>
+                                ₱{Math.max(0, runningBal).toLocaleString()}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                      <tfoot>
+                        <tr className="border-t-2 border-gray-300 font-semibold">
+                          <td colSpan={3} className="pt-3 text-sm text-gray-700">Total Payments</td>
+                          <td className="pt-3 text-right text-sm text-green-600">₱{soaRecord.amount_paid?.toLocaleString() || 0}</td>
+                          <td className="pt-3 text-right text-sm text-gray-800">
+                            {soaRecord.balance > 0 ? (
+                              <span className="text-red-600">₱{soaRecord.balance.toLocaleString()}</span>
+                            ) : (
+                              <span className="text-green-600">PAID</span>
+                            )}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
                   </div>
-                  <div>
-                    <p className="text-xs text-gray-500 mb-1">Balance</p>
-                    <p className={`text-base font-bold ${viewingRecord.balance > 0 ? 'text-red-600' : 'text-green-600'}`}>
-                      ₱{viewingRecord.balance?.toLocaleString() || 0}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="mb-2 flex items-center justify-between text-xs text-gray-500">
-                  <span>Payment Progress</span>
-                  <span>{viewingRecord.total_tuition > 0 ? Math.round((viewingRecord.amount_paid / viewingRecord.total_tuition) * 100) : 0}%</span>
-                </div>
-                <div className="w-full bg-gray-200 rounded-full h-2.5">
-                  <div className={`h-2.5 rounded-full transition-all ${getProgressColor(viewingRecord)}`}
-                    style={{ width: `${viewingRecord.total_tuition > 0 ? (viewingRecord.amount_paid / viewingRecord.total_tuition) * 100 : 0}%` }} />
-                </div>
-                <div className="mt-3 flex justify-center">{getStatusBadge(viewingRecord.status)}</div>
+                )}
               </div>
 
-              {viewingRecord.notes && (
-                <div className="bg-blue-50 rounded-xl p-3">
+              {soaRecord.notes && (
+                <div className="bg-blue-50 rounded-xl p-3 mb-6">
                   <p className="text-xs text-blue-600 font-medium mb-1">Notes</p>
-                  <p className="text-sm text-blue-700">{viewingRecord.notes}</p>
+                  <p className="text-sm text-blue-700">{soaRecord.notes}</p>
                 </div>
               )}
+
+              <div className="text-center text-xs text-gray-400 pt-4 border-t border-gray-100">
+                <p>This is a computer-generated statement. For inquiries, please contact the finance office.</p>
+              </div>
             </div>
-            <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
-              <ActionButton variant="secondary" onClick={() => { setShowViewModal(false); handleOpenEdit(viewingRecord) }} icon={Edit} size="sm">
-                Edit
-              </ActionButton>
-              <ActionButton variant="secondary" onClick={() => setShowViewModal(false)}>Close</ActionButton>
+            <div className="px-6 py-4 border-t border-gray-100 flex justify-between gap-3 no-print">
+              <div>
+                {soaRecord.balance > 0 && (
+                  <ActionButton onClick={handleSettleBalance} loading={saving} icon={Check} size="sm">
+                    Settle Balance
+                  </ActionButton>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <ActionButton variant="secondary" onClick={() => { setShowSOAModal(false); handleOpenEdit(soaRecord) }} icon={Edit} size="sm">
+                  Edit
+                </ActionButton>
+                <ActionButton variant="secondary" onClick={() => setShowSOAModal(false)}>Close</ActionButton>
+              </div>
             </div>
           </div>
         </div>
@@ -791,6 +900,16 @@ export default function TuitionPage() {
       <style>{`
         @keyframes slide-up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
         .animate-slide-up { animation: slide-up 0.3s ease-out; }
+
+        @media print {
+          body * { visibility: hidden; }
+          .soa-content, .soa-content * { visibility: visible; }
+          .soa-content { position: absolute; left: 0; top: 0; width: 100%; padding: 20px !important; }
+          .no-print { display: none !important; }
+          .soa-content table { page-break-inside: auto; }
+          .soa-content tr { page-break-inside: avoid; }
+          @page { margin: 0.5in; }
+        }
       `}</style>
     </div>
   )

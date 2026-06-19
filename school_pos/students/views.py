@@ -111,6 +111,7 @@ def recalculate_student_balance(student):
     return new_balance
 
 
+@login_required
 def tuition_payment(request, student_id):
     """Handle tuition payment for a specific student with AJAX support."""
     student = get_object_or_404(Student, id=student_id)
@@ -204,6 +205,7 @@ def tuition_payment(request, student_id):
     return render(request, "students/tuition_payment_form.html", {"student": student})
 
     
+@login_required
 def tuition_receipt(request, payment_id):
     """Printable tuition receipt with running balance"""
     payment = get_object_or_404(TuitionPayment, id=payment_id)
@@ -255,6 +257,7 @@ def sale_receipt(request, sale_id):
     )
 
 
+@login_required
 def enroll_student(request):
     if request.method == "POST":
         form = StudentEnrollmentForm(request.POST, request.FILES)
@@ -634,6 +637,7 @@ def upload_students(request):
     return render(request, "students/upload.html")
 
 
+@login_required
 def tuition_payment_search(request):
     """Search for students to process tuition payments"""
     students = None

@@ -11,7 +11,7 @@ document.documentElement.classList.remove('dark')
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <ThemeProvider>
-    <HashRouter>
+    <HashRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <AuthProvider>
         <SchoolConfigProvider>
           <App />

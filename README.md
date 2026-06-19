@@ -1,4 +1,4 @@
-# 🏫 School Management System
+﻿# ðŸ« School Management System
 
 [![Electron](https://img.shields.io/badge/Electron-42.2.0-47848F?style=flat&logo=electron)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-18-61DAFB?style=flat&logo=react)](https://react.dev/)
@@ -48,38 +48,38 @@
 
 ```
 System Project/
-├── README.md                  <- this file
-├── frontend/                  <- React + Vite + Electron app
-│   ├── electron/
-│   ├── src/
-│   │   ├── components/
-│   │   ├── contexts/         <- AuthContext, SchoolConfigContext
-│   │   ├── layouts/
-│   │   ├── pages/            <- 18 page components
-│   │   ├── services/         <- api.js (Django REST client)
-│   │   ├── App.jsx
-│   │   └── index.jsx
-│   ├── dist/                 <- Built output (gitignored)
-│   ├── package.json
-│   └── README.md
-└── school_pos/               <- Django backend
-    ├── manage.py
-    ├── school_pos/           <- Project settings (incl. JAZZMIN_SETTINGS)
-    ├── school_config/        <- Singleton school configuration app
-    │   ├── models.py         <- SchoolConfiguration
-    │   ├── views.py          <- SchoolConfigView (GET/PUT/PATCH)
-    │   ├── serializers.py
-    │   ├── urls.py           <- /api/school-config/current/
-    │   ├── admin.py          <- SchoolConfigurationAdmin
-    │   ├── context_processors.py  <- exposes school_name to templates
-    │   ├── templates/admin/  <- Custom admin branding
-    │   └── management/commands/reset_school_config.py
-    ├── students/             <- Student management
-    ├── finance/              <- Payments, tuition, revenue
-    ├── academic/             <- Sections, tracks, courses
-    ├── facilities/           <- Dormitory
-    ├── staff/                <- Staff portal
-    └── .venv/                <- Python virtual environment
+â”œâ”€â”€ README.md                  <- this file
+â”œâ”€â”€ frontend/                  <- React + Vite + Electron app
+â”‚   â”œâ”€â”€ electron/
+â”‚   â”œâ”€â”€ src/
+â”‚   â”‚   â”œâ”€â”€ components/
+â”‚   â”‚   â”œâ”€â”€ contexts/         <- AuthContext, SchoolConfigContext
+â”‚   â”‚   â”œâ”€â”€ layouts/
+â”‚   â”‚   â”œâ”€â”€ pages/            <- 18 page components
+â”‚   â”‚   â”œâ”€â”€ services/         <- api.js (Django REST client)
+â”‚   â”‚   â”œâ”€â”€ App.jsx
+â”‚   â”‚   â””â”€â”€ index.jsx
+â”‚   â”œâ”€â”€ dist/                 <- Built output (gitignored)
+â”‚   â”œâ”€â”€ package.json
+â”‚   â””â”€â”€ README.md
+â””â”€â”€ school_pos/               <- Django backend
+    â”œâ”€â”€ manage.py
+    â”œâ”€â”€ school_pos/           <- Project settings (incl. JAZZMIN_SETTINGS)
+    â”œâ”€â”€ school_config/        <- Singleton school configuration app
+    â”‚   â”œâ”€â”€ models.py         <- SchoolConfiguration
+    â”‚   â”œâ”€â”€ views.py          <- SchoolConfigView (GET/PUT/PATCH)
+    â”‚   â”œâ”€â”€ serializers.py
+    â”‚   â”œâ”€â”€ urls.py           <- /api/school-config/current/
+    â”‚   â”œâ”€â”€ admin.py          <- SchoolConfigurationAdmin
+    â”‚   â”œâ”€â”€ context_processors.py  <- exposes school_name to templates
+    â”‚   â”œâ”€â”€ templates/admin/  <- Custom admin branding
+    â”‚   â””â”€â”€ management/commands/reset_school_config.py
+    â”œâ”€â”€ students/             <- Student management
+    â”œâ”€â”€ finance/              <- Payments, tuition, revenue
+    â”œâ”€â”€ academic/             <- Sections, tracks, courses
+    â”œâ”€â”€ facilities/           <- Dormitory
+    â”œâ”€â”€ staff/                <- Staff portal
+    â””â”€â”€ .venv/                <- Python virtual environment
 ```
 
 ---
@@ -150,12 +150,12 @@ npm run build
 ```bash
 npm run build:win
 # Output: frontend/dist/
-#   - USAT School Management System Setup 1.0.0.exe  (NSIS installer)
+#   - School Management System Setup 1.0.0.exe  (NSIS installer)
 #   - win-unpacked/                                  (x64)
 #   - win-ia32-unpacked/                             (ia32)
 ```
 
-> Note: Despite the executable name, the project is now generic. The `name` field in `package.json` is still labeled "usat-school-management-system" for compatibility; update it if you want a different executable name.
+> Note: All branding has been updated to generic `School Management System`. The `package.json` name is `school-management-system`, `electron-builder.yml` uses `com.sms.schoolmanagementsystem`, and all USAT/Sagay City College references have been removed.
 
 ---
 
@@ -308,7 +308,7 @@ To change the school name, logo, contact info, etc. at runtime, use the **School
 ## Known Notes
 
 > [!NOTE]
-> **ThemeContext** is a stub kept for API compatibility — all pages render in light mode.
+> **ThemeContext** is a stub kept for API compatibility â€” all pages render in light mode.
 
 > [!NOTE]
 > **SchoolConfiguration** is a singleton (`pk=1`). Use `python manage.py reset_school_config` to revert to defaults.
@@ -317,10 +317,10 @@ To change the school name, logo, contact info, etc. at runtime, use the **School
 > **NSIS installer** requires admin rights to install (Windows per-machine symlinks).
 
 > [!IMPORTANT]
-> **Payment method values** are case-sensitive: `Cash`, `Card`, `GCash`, `Bank Transfer`, `Check`.
+> **Payment method values** are case-sensitive: `Cash`, `GCash`,
 
 > [!NOTE]
-> The product executable filename in `package.json` is still labeled "usat-school-management-system" for backward compatibility. Update the `name`, `productName`, and `appId` fields in `package.json` to rebrand.
+> All branding has been updated to generic `School Management System`. The `package.json` name is `school-management-system`, `electron-builder.yml` uses `com.sms.schoolmanagementsystem`, and all USAT/Sagay City College references have been removed.
 
 ---
 
@@ -328,15 +328,15 @@ To change the school name, logo, contact info, etc. at runtime, use the **School
 
 | Feature | Status |
 |---------|--------|
-| Light-only theme across all 18 pages | ✅ Done |
-| School configuration singleton (frontend + backend) | ✅ Done |
-| School branding in admin (Django + Jazzmin) and cashier receipts | ✅ Done |
-| Walk-in customer support in Cashier | ✅ Done |
-| Receipt shows school name and item correctly | ✅ Done |
-| Revenue reports with horizontal stat layout | ✅ Done |
-| Electron production build (x64 + ia32) with `app.getAppPath()` fix | ✅ Done |
-| Migrations applied and school config reset to generic defaults | ✅ Done |
-| NSIS installer built successfully | ✅ Done |
+| Light-only theme across all 18 pages | âœ… Done |
+| School configuration singleton (frontend + backend) | âœ… Done |
+| School branding in admin (Django + Jazzmin) and cashier receipts | âœ… Done |
+| Walk-in customer support in Cashier | âœ… Done |
+| Receipt shows school name and item correctly | âœ… Done |
+| Revenue reports with horizontal stat layout | âœ… Done |
+| Electron production build (x64 + ia32) with `app.getAppPath()` fix | âœ… Done |
+| Migrations applied and school config reset to generic defaults | âœ… Done |
+| NSIS installer built successfully | âœ… Done |
 
 ---
 
@@ -346,4 +346,4 @@ This project is licensed under the **MIT License**.
 
 ---
 
-*Made with ❤️ for schools everywhere*
+*Made with â¤ï¸ for schools everywhere*

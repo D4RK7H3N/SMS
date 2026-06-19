@@ -41,7 +41,13 @@ class GraduationEventSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = GraduationEvent
-        fields = "__all__"
+        fields = [
+            "id", "name", "event_date", "venue", "description",
+            "registration_deadline", "max_participants", "total_fee",
+            "down_payment", "is_active", "created_at", "updated_at",
+            "total_participants", "total_paid", "total_balance",
+            "total_expected_revenue", "is_registration_open",
+        ]
 
     def get_total_participants(self, obj):
         """Get total number of participants"""
@@ -76,7 +82,13 @@ class StudentGraduationSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = StudentGraduation
-        fields = "__all__"
+        fields = [
+            "id", "student", "graduation_event", "graduation_level",
+            "total_fee", "amount_paid", "balance", "status",
+            "enrolled_at", "created_at", "updated_at",
+            "student_name", "student_lrn", "payment_progress",
+            "event_name", "event_date", "event_venue",
+        ]
 
     def get_student_name(self, obj):
         """Get full student name"""
@@ -111,7 +123,12 @@ class GraduationPaymentSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = GraduationPayment
-        fields = "__all__"
+        fields = [
+            "id", "student", "graduation_event", "amount",
+            "payment_method", "reference_number", "gcash_number",
+            "remarks", "payment_date", "created_at",
+            "student_name", "event_name",
+        ]
 
     def get_student_name(self, obj):
         """Get full student name"""
@@ -546,7 +563,27 @@ class StudentSerializer(serializers.ModelSerializer):
 class StudentDetailSerializer(serializers.ModelSerializer):
     class Meta:
         model = Student
-        fields = "__all__"
+        fields = [
+            "id", "lrn", "student_id", "first_name", "middle_name", "last_name",
+            "gender", "date_of_birth", "email", "contact_number", "phone",
+            "address", "photo", "nationality", "blood_type",
+            "level_type", "shs_grade", "college_year",
+            "current_grade_level", "enrollment_status", "student_type", "status",
+            "track_strand", "strand", "section",
+            "course", "course_fk",
+            "guardian_name", "guardian_phone", "guardian_contact",
+            "guardian_address", "guardian_occupation", "guardian_relationship",
+            "emergency_contact_name", "emergency_contact_number",
+            "emergency_contact_relationship",
+            "medical_conditions", "health_concerns", "health_insurance",
+            "preferred_hospital", "immunization_records",
+            "form_137_submitted", "psa_submitted", "good_moral_submitted",
+            "report_card_submitted", "photos_submitted",
+            "previous_school", "is_als_graduate", "last_grade_completed",
+            "scholarship_discount", "custom_tuition_fee", "tuition_balance",
+            "academic_records", "extracurricular", "notes",
+            "date_of_enrollment", "enrollment_date", "updated_at",
+        ]
 
 
 class StudentDocumentSerializer(serializers.ModelSerializer):

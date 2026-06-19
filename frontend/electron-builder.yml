@@ -1,6 +1,6 @@
-appId: com.usat.schoolmanagementsystem
-productName: USAT School Management System
-copyright: "Copyright © 2026 Sagay City College Inc."
+﻿appId: com.sms.schoolmanagementsystem
+productName: School Management System
+copyright: "Copyright © 2026 School Management System"
 
 directories:
   buildResources: build
@@ -26,7 +26,7 @@ nsis:
   allowElevation: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: "USAT SMS"
+  shortcutName: "SMS"
   unicode: true
 
 publish: null

@@ -47,8 +47,6 @@ ALLOWED_HOSTS = [
     SERVER_IP,  # Your server's IP address
     "localhost",  # For local testing
     "127.0.0.1",  # Loopback address
-    f"{SUBNET}.*",  # Allow all IPs in your subnet
-    "*",  # Allow all hosts (for LAN deployment only)
     ".ngrok-free.dev", # Allow ngrok subdomains for testing
 ]
 
@@ -271,20 +269,32 @@ REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework.authentication.TokenAuthentication",
         "rest_framework.authentication.SessionAuthentication",
-        "rest_framework.authentication.BasicAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.AnonRateThrottle",
+        "rest_framework.throttling.UserRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "20/hour",
+        "user": "100/hour",
+    },
 }
 
 # ============================================================================
-# CORS SETTINGS FOR LAN DEPLOYMENT
+# CORS SETTINGS
 # ============================================================================
-# Allow all origins for LAN deployment
-CORS_ALLOW_ALL_ORIGINS = True
+CORS_ALLOW_ALL_ORIGINS = False
 
 CORS_ALLOW_CREDENTIALS = True
+
+CORS_ALLOWED_ORIGINS = [
+    "http://localhost:5173",
+    "http://localhost:8000",
+    "https://grafting-demote-cruelly.ngrok-free.dev",
+]
 
 # ============================================================================
 # SESSION & COOKIE SETTINGS FOR LAN
