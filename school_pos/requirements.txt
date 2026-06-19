@@ -21,8 +21,6 @@ uvicorn[standard]==0.34.0
 waitress==3.0.2
 whitenoise==6.11.0
 
-# Windows
-pywin32==311
 
 # Image processing
 pillow==11.3.0
@@ -47,16 +45,6 @@ pyzbar==0.1.9
 
 # PDF generation
 reportlab==4.4.3
-
-# PyInstaller for executable
-pyinstaller==6.17.0
-pyinstaller-hooks-contrib==2025.10
-pefile==2024.8.26
-altgraph==0.17.5
-pywin32-ctypes==0.2.3
-
-# Input handling
-pynput==1.8.1
 
 # Utilities
 python-dotenv==1.2.1
