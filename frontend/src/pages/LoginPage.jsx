@@ -32,6 +32,8 @@ export default function LoginPage() {
         lastName: data.user?.last_name || '',
         isStaff: data.user?.is_staff || false,
         isSuperuser: data.user?.is_superuser || false,
+        avatar: data.user?.avatar || null,
+        hasSeenOnboarding: data.user?.has_seen_onboarding || false,
       }
 
       try {
@@ -40,13 +42,19 @@ export default function LoginPage() {
         userData.lastName = profileData.last_name || ''
         userData.email = profileData.email || userData.email
         userData.isSuperuser = profileData.is_superuser || userData.isSuperuser
+        userData.avatar = profileData.avatar || userData.avatar
+        userData.hasSeenOnboarding = profileData.has_seen_onboarding ?? userData.hasSeenOnboarding
       } catch (e) {
         console.log('Profile fetch skipped')
       }
 
       const result = await login(userData)
       if (result.success) {
-        navigate('/')
+        if (!userData.avatar) {
+          navigate('/onboarding')
+        } else {
+          navigate('/')
+        }
       } else {
         setError(result.error || 'Invalid username or password')
       }

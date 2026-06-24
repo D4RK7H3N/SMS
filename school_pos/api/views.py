@@ -14,6 +14,7 @@ from openpyxl import load_workbook
 import io
 
 from students.models import Student, StudentDocument, StudentData
+from staff.models import StaffProfile
 from dorm.models import DormBuilding, DormRoom, DormAssignment, DormPayment
 from sales.models import Sale, SaleItem
 from products.models import Product
@@ -85,6 +86,8 @@ class LoginViewSet(viewsets.ViewSet):
             # Create or get token
             token, _ = Token.objects.get_or_create(user=user)
 
+            profile = getattr(user, "staff_profile", None)
+
             return Response(
                 {
                     "token": token.key,
@@ -94,6 +97,8 @@ class LoginViewSet(viewsets.ViewSet):
                         "email": user.email,
                         "is_staff": user.is_staff,
                         "is_superuser": user.is_superuser,
+                        "avatar": profile.avatar if profile else None,
+                        "has_seen_onboarding": profile.has_seen_onboarding if profile else False,
                     },
                 },
                 status=status.HTTP_200_OK,
@@ -114,6 +119,7 @@ class LoginViewSet(viewsets.ViewSet):
     def profile(self, request):
         """Get current user profile"""
         user = request.user
+        profile = getattr(user, "staff_profile", None)
         return Response(
             {
                 "id": user.id,
@@ -124,6 +130,8 @@ class LoginViewSet(viewsets.ViewSet):
                 "is_staff": user.is_staff,
                 "is_superuser": user.is_superuser,
                 "date_joined": user.date_joined,
+                "avatar": profile.avatar if profile else None,
+                "has_seen_onboarding": profile.has_seen_onboarding if profile else None,
             },
             status=status.HTTP_200_OK,
         )
@@ -132,8 +140,8 @@ class LoginViewSet(viewsets.ViewSet):
     def update_profile(self, request):
         """Update current user profile"""
         user = request.user
+        profile, _ = StaffProfile.objects.get_or_create(user=user)
 
-        # Require current password for sensitive changes
         if "email" in request.data:
             old_password = request.data.get("old_password")
             if not old_password:
@@ -152,8 +160,13 @@ class LoginViewSet(viewsets.ViewSet):
             user.first_name = request.data["first_name"]
         if "last_name" in request.data:
             user.last_name = request.data["last_name"]
+        if "avatar" in request.data:
+            profile.avatar = request.data["avatar"]
+        if "has_seen_onboarding" in request.data:
+            profile.has_seen_onboarding = request.data["has_seen_onboarding"]
 
         user.save()
+        profile.save()
 
         return Response(
             {
@@ -164,6 +177,8 @@ class LoginViewSet(viewsets.ViewSet):
                 "last_name": user.last_name,
                 "is_staff": user.is_staff,
                 "is_superuser": user.is_superuser,
+                "avatar": profile.avatar,
+                "has_seen_onboarding": profile.has_seen_onboarding,
             },
             status=status.HTTP_200_OK,
         )

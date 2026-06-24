@@ -1,19 +1,22 @@
 import { useState, useEffect } from 'react'
 import PageHeader from '../components/PageHeader'
 import ActionButton from '../components/ActionButton'
-import { Save, Loader2, User, Mail, Phone, Shield } from 'lucide-react'
+import { Save, Loader2, User, Mail, Shield, Camera } from 'lucide-react'
 import { authAPI } from '../services/api'
+import { useAuth } from '../context/AuthContext'
 
 export default function ProfilePage() {
   const [loading, setLoading] = useState(true)
   const [profile, setProfile] = useState(null)
   const [editMode, setEditMode] = useState(false)
+  const { updateProfile: updateAuth } = useAuth()
   const [form, setForm] = useState({
     first_name: '',
     last_name: '',
     email: '',
-    phone_number: '',
   })
+  const [avatarDataUrl, setAvatarDataUrl] = useState(null)
+  const [avatarFile, setAvatarFile] = useState(null)
   const [status, setStatus] = useState({ type: '', message: '' })
   const [saving, setSaving] = useState(false)
 
@@ -22,11 +25,11 @@ export default function ProfilePage() {
       try {
         const data = await authAPI.getProfile()
         setProfile(data)
+        setAvatarDataUrl(data.avatar || null)
         setForm({
           first_name: data.first_name || '',
           last_name: data.last_name || '',
           email: data.email || '',
-          phone_number: data.phone_number || '',
         })
       } catch (error) {
         console.error('Error fetching profile:', error)
@@ -38,16 +41,31 @@ export default function ProfilePage() {
     fetchProfile()
   }, [])
 
+  const handleAvatarChange = (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (!file.type.startsWith('image/')) return
+    setAvatarFile(file)
+    const reader = new FileReader()
+    reader.onload = (ev) => setAvatarDataUrl(ev.target.result)
+    reader.readAsDataURL(file)
+  }
+
   const handleSave = async () => {
     try {
       setSaving(true)
       setStatus({ type: '', message: '' })
-      const updated = await authAPI.updateProfile(form)
+      const payload = { ...form }
+      if (avatarFile) {
+        payload.avatar = avatarDataUrl
+      }
+      const updated = await authAPI.updateProfile(payload)
       setProfile(updated)
+      await updateAuth({ ...form, avatar: payload.avatar })
       setEditMode(false)
+      setAvatarFile(null)
       setStatus({ type: 'success', message: 'Profile updated successfully.' })
     } catch (error) {
-      console.error('Update failed:', error)
       setStatus({
         type: 'error',
         message: error?.response?.data?.detail || error.message || 'Unable to update profile.',
@@ -63,8 +81,9 @@ export default function ProfilePage() {
         first_name: profile.first_name || '',
         last_name: profile.last_name || '',
         email: profile.email || '',
-        phone_number: profile.phone_number || '',
       })
+      setAvatarDataUrl(profile.avatar || null)
+      setAvatarFile(null)
     }
     setEditMode(false)
   }
@@ -104,17 +123,29 @@ export default function ProfilePage() {
       />
 
       {status.message && (
-        <div className={`mb-4 rounded-lg px-4 py-3 text-sm ${status.type === 'success' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'}`}>
+        <div className={`mb-4 rounded-lg px-4 py-3 text-sm ${status.type === 'success' ? 'bg-green-50 text-green-700 border border-green-200' : 'bg-red-50 text-red-700 border border-red-200'}`}>
           {status.message}
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2">
-          <div className="bg-white p-6">
-            <div className="flex items-center gap-4 mb-6 pb-6 border-b">
-              <div className="w-20 h-20 bg-blue-100 rounded-full flex items-center justify-center text-blue-600 text-2xl font-bold">
-                {initials || <User size={32} />}
+          <div className="bg-white p-6 rounded-2xl border border-gray-100">
+            <div className="flex items-center gap-4 mb-6 pb-6 border-b border-gray-100">
+              <div className="relative">
+                <div className="w-20 h-20 rounded-2xl overflow-hidden bg-gradient-to-br from-blue-500 to-blue-600 flex items-center justify-center text-white text-2xl font-bold shadow-md">
+                  {avatarDataUrl ? (
+                    <img src={avatarDataUrl} alt="Avatar" className="w-full h-full object-cover" />
+                  ) : (
+                    initials || <User size={32} />
+                  )}
+                </div>
+                {editMode && (
+                  <label className="absolute -bottom-1 -right-1 w-7 h-7 bg-white rounded-full shadow-md border border-gray-200 flex items-center justify-center cursor-pointer hover:bg-gray-50">
+                    <Camera size={14} className="text-gray-500" />
+                    <input type="file" accept="image/*" onChange={handleAvatarChange} className="hidden" />
+                  </label>
+                )}
               </div>
               <div>
                 <h2 className="text-xl font-bold text-gray-800">
@@ -175,29 +206,12 @@ export default function ProfilePage() {
                   </div>
                 )}
               </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-500 mb-2">Phone Number</label>
-                {editMode ? (
-                  <input
-                    type="text"
-                    value={form.phone_number}
-                    onChange={(e) => setForm({ ...form, phone_number: e.target.value })}
-                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
-                  />
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <Phone size={16} className="text-gray-400" />
-                    <p className="text-gray-800 font-medium">{profile?.phone_number || 'Not set'}</p>
-                  </div>
-                )}
-              </div>
             </div>
           </div>
         </div>
 
         <div className="space-y-6">
-          <div className="bg-white p-6">
+          <div className="bg-white p-6 rounded-2xl border border-gray-100">
             <h3 className="font-semibold text-gray-800 mb-4">Account Information</h3>
             <div className="space-y-3">
               <div className="flex justify-between">
@@ -217,7 +231,7 @@ export default function ProfilePage() {
             </div>
           </div>
 
-          <div className="bg-white p-6">
+          <div className="bg-white p-6 rounded-2xl border border-gray-100">
             <h3 className="font-semibold text-gray-800 mb-4">Account Type</h3>
             <div className="space-y-2">
               <div className="flex items-center gap-2">

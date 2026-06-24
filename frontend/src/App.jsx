@@ -4,6 +4,7 @@ import { useAuth } from './context/AuthContext'
 import { useSchoolConfig } from './contexts/SchoolConfigContext'
 import MainLayout from './layouts/MainLayout'
 import LoginPage from './pages/LoginPage'
+import OnboardingPage from './pages/OnboardingPage'
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage'))
 const StudentsPage = lazy(() => import('./pages/StudentsPage'))
@@ -125,6 +126,14 @@ function App() {
               <PublicRoute>
                 <LoginPage />
               </PublicRoute>
+            }
+          />
+          <Route
+            path="/onboarding"
+            element={
+              <ProtectedRoute>
+                <OnboardingPage />
+              </ProtectedRoute>
             }
           />
           <Route

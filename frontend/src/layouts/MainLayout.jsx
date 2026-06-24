@@ -163,10 +163,12 @@ export default function MainLayout({ children }) {
                   {roleLabel}
                 </span>
               </div>
-              <div className={`w-9 h-9 rounded-xl flex items-center justify-center text-white text-sm font-bold shadow-md ${
-                role === 'admin' ? 'bg-gradient-to-br from-purple-500 to-purple-600' : 'bg-gradient-to-br from-blue-500 to-blue-600'
-              }`}>
-                {(user?.username || 'A')[0].toUpperCase()}
+              <div className="w-9 h-9 rounded-xl overflow-hidden flex items-center justify-center text-white text-sm font-bold shadow-md bg-gradient-to-br from-blue-500 to-blue-600">
+                {user?.avatar ? (
+                  <img src={user.avatar} alt="" className="w-full h-full object-cover" />
+                ) : (
+                  (user?.firstName?.[0] || user?.username || 'A')[0].toUpperCase()
+                )}
               </div>
             </div>
             <button

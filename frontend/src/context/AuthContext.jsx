@@ -35,6 +35,8 @@ export function AuthProvider({ children }) {
             lastName: userData.last_name,
             isStaff: userData.is_staff,
             isSuperuser: userData.is_superuser,
+            avatar: userData.avatar,
+            hasSeenOnboarding: userData.has_seen_onboarding,
             isAdmin: !!userData.is_superuser,
             role: userData.is_superuser ? 'admin' : (userData.is_staff ? 'staff' : 'user'),
           }
@@ -42,15 +44,28 @@ export function AuthProvider({ children }) {
           setIsAuthenticated(true)
           localStorage.setItem('user', JSON.stringify(user))
         } catch (error) {
-          console.error('Auth check failed:', error)
-          localStorage.removeItem('authToken')
-          localStorage.removeItem('user')
-          setIsAuthenticated(false)
-          setUser(null)
+          const stored = localStorage.getItem('user')
+          if (stored) {
+            try {
+              const parsed = JSON.parse(stored)
+              setUser(parsed)
+              setIsAuthenticated(true)
+            } catch {
+              localStorage.removeItem('authToken')
+              localStorage.removeItem('user')
+              setIsAuthenticated(false)
+              setUser(null)
+            }
+          } else {
+            localStorage.removeItem('authToken')
+            setIsAuthenticated(false)
+            setUser(null)
+          }
         }
       } else if (storedUser) {
         try {
-          setUser(JSON.parse(storedUser))
+          const parsed = JSON.parse(storedUser)
+          setUser(parsed)
           setIsAuthenticated(true)
         } catch {
           localStorage.removeItem('user')
@@ -75,7 +90,6 @@ export function AuthProvider({ children }) {
       setIsAuthenticated(true)
       return { success: true }
     } catch (error) {
-      console.error('Login failed:', error)
       return {
         success: false,
         error: error.response?.data?.error || error.message || 'Login failed'
@@ -111,10 +125,12 @@ export function AuthProvider({ children }) {
         firstName: data.first_name || user.firstName,
         lastName: data.last_name || user.lastName,
         email: data.email || user.email,
+        avatar: data.avatar !== undefined ? data.avatar : user.avatar,
+        hasSeenOnboarding: data.has_seen_onboarding !== undefined ? data.has_seen_onboarding : user.hasSeenOnboarding,
       }
       setUser(updatedUser)
       localStorage.setItem('user', JSON.stringify(updatedUser))
-      return { success: true }
+      return { success: true, data }
     } catch (error) {
       return { success: false, error: error.message }
     }
