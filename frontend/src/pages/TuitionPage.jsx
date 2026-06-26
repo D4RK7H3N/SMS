@@ -931,7 +931,7 @@ export default function TuitionPage() {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-500">Grade Level</span>
-                    <span className="font-medium text-gray-900">{receiptData.grade}</span>
+                    <span className="font-medium text-gray-900">{receiptData.grade || 'N/A'}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-500">School Year</span>
@@ -1000,7 +1000,7 @@ export default function TuitionPage() {
           .soa-content, .soa-content * { visibility: visible; }
           .soa-content { position: absolute; left: 0; top: 0; width: 100%; padding: 20px !important; }
           .receipt-content, .receipt-content * { visibility: visible; }
-          .receipt-content { position: absolute; left: 0; top: 0; width: 100%; padding: 20px !important; }
+          .receipt-content { position: fixed; left: 0; top: 0; width: 100%; padding: 20px !important; }
           .no-print { display: none !important; }
           .soa-content table { page-break-inside: auto; }
           .soa-content tr { page-break-inside: avoid; }
