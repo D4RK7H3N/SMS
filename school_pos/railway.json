@@ -1,6 +1,6 @@
 {
   "build": {
-    "builder": "DOCKERFILE",
-    "dockerfilePath": "Dockerfile"
+    "provider": "python",
+    "startCommand": "bash start.sh"
   }
 }
