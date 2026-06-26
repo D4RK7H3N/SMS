@@ -1483,7 +1483,7 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
                 "payment_count": pa.get("payment_count", 0),
                 "latest_payment_date": pa.get("latest_payment_date"),
                 "latest_payment_method": None,
-                "school_year": student.school_year or "",
+                "school_year": getattr(student, "school_year", "") or "",
             })
 
         records.sort(key=lambda r: r["student_name"].lower())
