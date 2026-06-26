@@ -264,8 +264,13 @@ export const financeAPI = {
     return response.data.results || response.data
   },
 
+  getTuitionRecords: async () => {
+    const response = await apiClient.get('/api/tuition-payments/records/')
+    return response.data.results || response.data
+  },
+
   getTuitionByStudent: async (studentId) => {
-    const response = await apiClient.get(`/api/tuition-payments/?student_id=${studentId}`)
+    const response = await apiClient.get(`/api/tuition-payments/by_student/?student_id=${studentId}`)
     return response.data.results || response.data
   },
 

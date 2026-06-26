@@ -11,7 +11,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "npm run gen-icons && vite build",
     "preview": "vite preview",
     "electron": "electron .",
     "electron:dev": "concurrently \"npm run dev\" \"wait-on http://localhost:5173 && electron .\"",
@@ -19,7 +19,8 @@
     "build:win:x64": "npm run build && electron-builder --win --x64",
     "build:win:x86": "npm run build && electron-builder --win --ia32",
     "dist": "npm run build && electron-builder --win",
-    "pack": "electron-builder --dir"
+    "pack": "electron-builder --dir",
+    "gen-icons": "node scripts/generate-icons.cjs"
   },
   "dependencies": {
     "lucide-react": "^0.263.1",
@@ -36,6 +37,7 @@
     "electron": "^42.2.0",
     "electron-builder": "^26.8.1",
     "postcss": "^8.4.24",
+    "sharp": "^0.35.2",
     "tailwindcss": "^3.3.2",
     "vite": "^8.0.13",
     "wait-on": "^7.0.0"

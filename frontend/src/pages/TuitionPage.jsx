@@ -60,6 +60,7 @@ export default function TuitionPage() {
 
   const [deleteConfirm, setDeleteConfirm] = useState(null)
   const [deleting, setDeleting] = useState(false)
+  const [receiptData, setReceiptData] = useState(null)
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type })
@@ -70,7 +71,7 @@ export default function TuitionPage() {
     try {
       setLoading(true)
       const [tuitionData, studentsData, paymentsData] = await Promise.all([
-        financeAPI.getTuition().catch(() => []),
+        financeAPI.getTuitionRecords().catch(() => []),
         studentsAPI.getAll().catch(() => []),
         financeAPI.getPayments().catch(() => [])
       ])
@@ -79,50 +80,23 @@ export default function TuitionPage() {
       const allStudents = Array.isArray(studentsData) ? studentsData : (studentsData.results || [])
       const allPayments = Array.isArray(paymentsData) ? paymentsData : (paymentsData.results || [])
 
-      const studentMap = {}
-      allStudents.forEach(s => {
-        studentMap[s.id] = {
-          id: s.id,
-          name: `${s.first_name || ''} ${s.last_name || ''}`.trim(),
-          lrn: s.lrn,
-          grade: s.current_grade_level || s.grade || '',
-          section: s.section || '',
-          gender: s.gender || '',
-          birthday: s.date_of_birth || '',
-          address: s.address || '',
-          contact: s.contact_number || s.phone || '',
-          guardian: s.guardian_name || '',
-          guardian_contact: s.guardian_contact || '',
-        }
-      })
-
-      const records = allTuition.map(t => {
-        const total = parseFloat(t.total_tuition || t.tuition_fee || 0)
-        const paid = parseFloat(t.amount_paid || 0)
-        const balance = total - paid
-        let status = 'unpaid'
-        if (total > 0 && paid >= total) status = 'paid'
-        else if (paid > 0) status = 'partial'
-        const student = studentMap[t.student_id] || {}
-        return {
-          ...t,
-          id: t.id,
-          student_id: t.student_id,
-          studentName: student.name || t.student_name || 'N/A',
-          lrn: student.lrn || t.lrn || 'N/A',
-          grade: student.grade || 'N/A',
-          section: student.section || 'N/A',
-          total_tuition: total,
-          amount_paid: paid,
-          balance,
-          status,
-          school_year: t.school_year || new Date().getFullYear().toString(),
-          payment_date: t.payment_date || null,
-          payment_method: t.payment_method || 'Cash',
-          notes: t.notes || '',
-          student: student,
-        }
-      })
+      const records = allTuition.map(t => ({
+        id: t.student_id,
+        student_id: t.student_id,
+        studentName: t.student_name || 'N/A',
+        lrn: t.lrn || 'N/A',
+        grade: t.grade || 'N/A',
+        section: t.section || 'N/A',
+        total_tuition: parseFloat(t.total_tuition || 0),
+        amount_paid: parseFloat(t.amount_paid || 0),
+        balance: parseFloat(t.balance || 0),
+        status: t.status || 'unpaid',
+        school_year: t.school_year || new Date().getFullYear().toString(),
+        payment_date: t.latest_payment_date || null,
+        payment_method: t.latest_payment_method || 'Cash',
+        payment_count: t.payment_count || 0,
+        notes: '',
+      }))
 
       setTuitionRecords(records)
       setStudents(allStudents)
@@ -270,13 +244,23 @@ export default function TuitionPage() {
         payment_method: tuitionForm.payment_method.toLowerCase().replace(' ', '_'),
         notes: tuitionForm.notes
       }
-      if (editingRecord) {
-        await financeAPI.updateTuition(editingRecord.id, payload)
-        showToast('Tuition record updated successfully')
-      } else {
-        await financeAPI.createTuition(payload)
-        showToast('Tuition record created successfully')
+      const result = await financeAPI.createTuition(payload)
+      if (result.reference_number) {
+        setReceiptData({
+          reference_number: result.reference_number,
+          student_name: result.student_name,
+          lrn: result.lrn,
+          grade: result.grade,
+          amount: parseFloat(result.amount_paid || result.amount || 0),
+          total_tuition: parseFloat(result.total_tuition || 0),
+          balance: parseFloat(result.remaining_balance || 0),
+          payment_date: result.payment_date || tuitionForm.payment_date,
+          payment_method: result.payment_method || tuitionForm.payment_method,
+          school_year: tuitionForm.school_year,
+          notes: tuitionForm.notes
+        })
       }
+      showToast(editingRecord ? 'Tuition record updated successfully' : 'Tuition record created successfully')
       handleCloseModal()
       fetchData()
     } catch (err) {
@@ -302,13 +286,17 @@ export default function TuitionPage() {
     }
   }
 
-  const handleOpenSOA = (record) => {
-    const studentPayments = payments
-      .filter(p => p.student_id === record.student_id)
-      .sort((a, b) => new Date(a.payment_date || a.created_at || 0) - new Date(b.payment_date || b.created_at || 0))
-
+  const handleOpenSOA = async (record) => {
+    try {
+      const paymentsData = await financeAPI.getTuitionByStudent(record.student_id)
+      const studentPayments = Array.isArray(paymentsData) ? paymentsData : (paymentsData.results || [])
+      studentPayments.sort((a, b) => new Date(a.payment_date || a.created_at || 0) - new Date(b.payment_date || b.created_at || 0))
+      setSoaPayments(studentPayments)
+    } catch (err) {
+      console.error('Error fetching student payments:', err)
+      setSoaPayments([])
+    }
     setSoaRecord(record)
-    setSoaPayments(studentPayments)
     setShowSOAModal(true)
   }
 
@@ -329,7 +317,22 @@ export default function TuitionPage() {
         payment_method: 'Cash',
         notes: 'Balance settled - end of school year'
       }
-      await financeAPI.updateTuition(soaRecord.id, payload)
+      const result = await financeAPI.createTuition(payload)
+      if (result.reference_number) {
+        setReceiptData({
+          reference_number: result.reference_number,
+          student_name: result.student_name,
+          lrn: result.lrn,
+          grade: result.grade,
+          amount: parseFloat(result.amount_paid || result.amount || 0),
+          total_tuition: parseFloat(result.total_tuition || 0),
+          balance: parseFloat(result.remaining_balance || 0),
+          payment_date: payload.payment_date,
+          payment_method: 'Cash',
+          school_year: soaRecord.school_year,
+          notes: 'Balance settled - end of school year'
+        })
+      }
       setShowSOAModal(false)
       setSoaRecord(null)
       showToast('Balance settled successfully')
@@ -528,10 +531,6 @@ export default function TuitionPage() {
                             <button onClick={() => handleOpenEdit(record)}
                               className="p-2 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-600 transition-colors" title="Edit">
                               <Edit size={15} />
-                            </button>
-                            <button onClick={() => setDeleteConfirm(record)}
-                              className="p-2 hover:bg-red-50 rounded-lg text-red-600 transition-colors" title="Delete">
-                              <Trash2 size={15} />
                             </button>
                           </div>
                         </td>
@@ -806,9 +805,9 @@ export default function TuitionPage() {
                           const runningBal = soaRecord.total_tuition - soaPayments.slice(0, i + 1).reduce((s, x) => s + (parseFloat(x.amount) || 0), 0)
                           return (
                             <tr key={p.id || i} className="hover:bg-gray-50">
-                              <td className="py-2.5 text-gray-700">{p.payment_date ? new Date(p.payment_date).toLocaleDateString() : 'N/A'}</td>
-                              <td className="py-2.5 text-gray-700 font-mono">{p.reference_number || p.reference || `#${p.id}`}</td>
-                              <td className="py-2.5 text-gray-700">{p.payment_method || 'Cash'}</td>
+                              <td className="py-2.5 text-gray-700">{p.payment_date ? new Date(p.payment_date).toLocaleDateString() : (p.date ? new Date(p.date).toLocaleDateString() : 'N/A')}</td>
+                              <td className="py-2.5 text-gray-700 font-mono">{p.reference_number || p.reference_no || `#${p.id}`}</td>
+                              <td className="py-2.5 text-gray-700">{p.payment_method || p.method || 'Cash'}</td>
                               <td className="py-2.5 text-right text-green-600 font-medium">₱{(parseFloat(p.amount) || 0).toLocaleString()}</td>
                               <td className={`py-2.5 text-right font-medium ${runningBal > 0 ? 'text-red-600' : 'text-green-600'}`}>
                                 ₱{Math.max(0, runningBal).toLocaleString()}
@@ -890,6 +889,101 @@ export default function TuitionPage() {
         </div>
       )}
 
+      {receiptData && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setReceiptData(null)} />
+          <div className="relative bg-white rounded-2xl shadow-2xl z-10 w-full max-w-md max-h-[90vh] overflow-y-auto">
+            <div className="sticky top-0 bg-white border-b border-gray-100 px-6 py-4 flex items-center justify-between rounded-t-2xl z-10 no-print">
+              <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+                <Receipt size={18} className="text-blue-600" /> Official Receipt
+              </h2>
+              <div className="flex items-center gap-2">
+                <button onClick={() => window.print()} className="p-2 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-600 transition-colors" title="Print">
+                  <Printer size={18} />
+                </button>
+                <button onClick={() => setReceiptData(null)} className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors">
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+            <div className="p-6 sm:p-8 receipt-content">
+              <div className="text-center mb-6 border-b-2 border-gray-200 pb-4">
+                <h1 className="text-xl font-bold text-gray-900">{schoolConfig?.school_name || 'My School'}</h1>
+                <p className="text-sm text-gray-500">{schoolConfig?.address_line1 || ''}{schoolConfig?.address_line2 ? ', ' + schoolConfig?.address_line2 : ''}</p>
+                <p className="text-sm text-gray-500">Contact: {schoolConfig?.contact_number || 'N/A'}</p>
+                <h2 className="text-lg font-bold text-gray-800 mt-3">OFFICIAL RECEIPT</h2>
+                <p className="text-xs text-gray-400">Date: {new Date(receiptData.payment_date).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
+              </div>
+
+              <div className="mb-4">
+                <div className="flex justify-between items-center bg-blue-50 rounded-lg p-3 mb-4">
+                  <span className="text-sm text-blue-700 font-medium">Receipt No.</span>
+                  <span className="text-sm font-bold text-blue-800 font-mono">{receiptData.reference_number}</span>
+                </div>
+                <div className="space-y-2 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Student Name</span>
+                    <span className="font-medium text-gray-900">{receiptData.student_name}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">LRN</span>
+                    <span className="font-medium text-gray-900">{receiptData.lrn}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Grade Level</span>
+                    <span className="font-medium text-gray-900">{receiptData.grade}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">School Year</span>
+                    <span className="font-medium text-gray-900">{receiptData.school_year}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-gray-50 rounded-xl p-4 mb-4">
+                <h3 className="font-semibold text-gray-700 mb-3 text-sm">Payment Details</h3>
+                <div className="space-y-2 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Payment Method</span>
+                    <span className="font-medium text-gray-900">{receiptData.payment_method}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Amount Paid</span>
+                    <span className="font-bold text-green-600">₱{receiptData.amount.toLocaleString()}</span>
+                  </div>
+                  <div className="border-t border-gray-200 pt-2 flex justify-between">
+                    <span className="text-gray-500">Total Tuition</span>
+                    <span className="font-medium text-gray-900">₱{receiptData.total_tuition.toLocaleString()}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-gray-500">Remaining Balance</span>
+                    <span className={`font-bold ${receiptData.balance > 0 ? 'text-red-600' : 'text-green-600'}`}>
+                      ₱{receiptData.balance.toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {receiptData.notes && (
+                <div className="bg-blue-50 rounded-xl p-3 mb-4">
+                  <p className="text-xs text-blue-600 font-medium mb-1">Notes</p>
+                  <p className="text-sm text-blue-700">{receiptData.notes}</p>
+                </div>
+              )}
+
+              <div className="text-center text-xs text-gray-400 pt-4 border-t border-gray-100">
+                <p>Thank you for your payment!</p>
+                <p className="mt-1">This is a computer-generated receipt.</p>
+              </div>
+            </div>
+            <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3 no-print">
+              <ActionButton variant="secondary" onClick={() => setReceiptData(null)}>Close</ActionButton>
+              <ActionButton onClick={() => window.print()} icon={Printer}>Print Receipt</ActionButton>
+            </div>
+          </div>
+        </div>
+      )}
+
       {toast && (
         <div className={`fixed bottom-6 right-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'}`}>
           {toast.type === 'error' ? <AlertTriangle size={16} /> : <Check size={16} />}
@@ -905,6 +999,8 @@ export default function TuitionPage() {
           body * { visibility: hidden; }
           .soa-content, .soa-content * { visibility: visible; }
           .soa-content { position: absolute; left: 0; top: 0; width: 100%; padding: 20px !important; }
+          .receipt-content, .receipt-content * { visibility: visible; }
+          .receipt-content { position: absolute; left: 0; top: 0; width: 100%; padding: 20px !important; }
           .no-print { display: none !important; }
           .soa-content table { page-break-inside: auto; }
           .soa-content tr { page-break-inside: avoid; }

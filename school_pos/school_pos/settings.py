@@ -296,6 +296,7 @@ CORS_ALLOWED_ORIGINS = [
     "http://localhost:8000",
     "https://grafting-demote-cruelly.ngrok-free.dev",
     "https://*.up.railway.app",
+    "https://sms-2-production.up.railway.app",
 ]
 
 # ============================================================================
@@ -306,7 +307,7 @@ SESSION_SAVE_EVERY_REQUEST = True
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_DOMAIN = None  # Allow cross-IP sessions
 SESSION_COOKIE_SAMESITE = "Lax"
-SESSION_COOKIE_SECURE = False  # Set to True if using HTTPS
+SESSION_COOKIE_SECURE = not DEBUG  # True on Railway (HTTPS), False for local LAN testing
 SESSION_COOKIE_PATH = "/"
 
 # ============================================================================
@@ -314,7 +315,7 @@ SESSION_COOKIE_PATH = "/"
 # ============================================================================
 CSRF_COOKIE_DOMAIN = None
 CSRF_COOKIE_SAMESITE = "Lax"
-CSRF_COOKIE_SECURE = False  # Set to True if using HTTPS
+CSRF_COOKIE_SECURE = not DEBUG  # True on Railway (HTTPS), False for local LAN testing
 CSRF_COOKIE_PATH = "/"
 CSRF_COOKIE_HTTPONLY = False  # JavaScript needs to access it
 
@@ -327,14 +328,15 @@ CSRF_TRUSTED_ORIGINS = [
     "http://127.0.0.1",
     "http://127.0.0.1:8000",
     'https://grafting-demote-cruelly.ngrok-free.dev',
-    "https://*.up.railway.app",
+    "https://sms-2-production.up.railway.app",
 ]
 
 # ============================================================================
 # SECURITY SETTINGS (for LAN only)
 # ============================================================================
 # For production, set these to True and use HTTPS
-SECURE_SSL_REDIRECT = not DEBUG
+SECURE_SSL_REDIRECT = os.getenv("SECURE_SSL_REDIRECT", "False").lower() in ["true", "1", "yes"]
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_SECURITY_POLICY = False  # Allow Electron app to load resources
 X_FRAME_OPTIONS = "ALLOWALL"  # Allow framing (Electron uses embedded windows)

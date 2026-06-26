@@ -892,7 +892,7 @@ class SalePaymentSerializer(serializers.Serializer):
 
 
 class TuitionPaymentSerializer(serializers.ModelSerializer):
-    """Serializer for tuition payments"""
+    """Serializer for individual tuition payments"""
 
     student_name = serializers.SerializerMethodField()
     student_lrn = serializers.CharField(source="student.lrn", read_only=True)
@@ -910,25 +910,46 @@ class TuitionPaymentSerializer(serializers.ModelSerializer):
             "method",
             "gcash_number",
             "reference_no",
+            "reference_number",
+            "payment_date",
+            "payment_method",
+            "notes",
             "remarks",
             "date",
             "created_at",
             "previous_balance",
             "remaining_balance",
         ]
-        read_only_fields = ["date", "created_at"]
+        read_only_fields = ["date", "created_at", "reference_number"]
 
     def get_student_name(self, obj):
         return f"{obj.student.first_name} {obj.student.last_name}"
 
     def get_previous_balance(self, obj):
         """Get the balance before this payment was made"""
-        # Previous balance = current balance + this payment amount
         return float(obj.student.tuition_balance) + float(obj.amount)
 
     def get_remaining_balance(self, obj):
         """Get the current remaining balance"""
         return float(obj.student.tuition_balance)
+
+
+class TuitionRecordSerializer(serializers.Serializer):
+    """Aggregated tuition record per student for list view"""
+
+    student_id = serializers.IntegerField()
+    student_name = serializers.CharField()
+    lrn = serializers.CharField()
+    grade = serializers.CharField()
+    section = serializers.CharField(default="")
+    total_tuition = serializers.DecimalField(max_digits=10, decimal_places=2)
+    amount_paid = serializers.DecimalField(max_digits=10, decimal_places=2)
+    balance = serializers.DecimalField(max_digits=10, decimal_places=2)
+    status = serializers.CharField()
+    payment_count = serializers.IntegerField()
+    latest_payment_date = serializers.DateField(allow_null=True)
+    latest_payment_method = serializers.CharField(allow_null=True)
+    school_year = serializers.CharField(default="")
 
 
 # ============== ASSESSMENT SERIALIZERS ==============

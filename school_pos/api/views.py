@@ -36,6 +36,7 @@ from .serializers import (
     SaleSerializer,
     SaleCreateSerializer,
     TuitionPaymentSerializer,
+    TuitionRecordSerializer,
     AssessmentTypeSerializer,
     StudentAssessmentSerializer,
     AssessmentPaymentSerializer,
@@ -1423,6 +1424,78 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
     serializer_class = TuitionPaymentSerializer
     permission_classes = [IsAuthenticated]
 
+    def _generate_reference_number(self):
+        """Generate a unique reference number in format RCT-YYYYMMDD-####"""
+        from django.db.models import Max as MaxFunc
+        today_str = datetime.now().strftime("%Y%m%d")
+        prefix = f"RCT-{today_str}-"
+        last = TuitionPayment.objects.filter(
+            reference_number__startswith=prefix
+        ).aggregate(MaxFunc("reference_number"))["reference_number__max"]
+        if last:
+            seq = int(last.split("-")[-1]) + 1
+        else:
+            seq = 1
+        return f"{prefix}{seq:04d}"
+
+    @action(detail=False, methods=["get"], url_path="records")
+    def records(self, request):
+        """Return aggregated tuition records per student"""
+        from django.db.models import Sum, Max as MaxDate, Count
+
+        students_with_data = Student.objects.filter(
+            Q(tuition_fee__gt=0) | Q(tuition_payments__isnull=False)
+        ).distinct()
+
+        agg = TuitionPayment.objects.values("student_id").annotate(
+            amount_paid=Sum("amount"),
+            payment_count=Count("id"),
+            latest_payment_date=MaxDate("payment_date"),
+        )
+
+        payment_agg = {a["student_id"]: a for a in agg}
+
+        records = []
+        for student in students_with_data:
+            pa = payment_agg.get(student.id, {})
+            total_tuition = float(student.tuition_fee or 0)
+            amount_paid = float(pa.get("amount_paid") or 0)
+            balance = total_tuition - amount_paid
+            if balance < 0:
+                balance = 0
+
+            status = "unpaid"
+            if total_tuition > 0 and amount_paid >= total_tuition:
+                status = "paid"
+            elif amount_paid > 0:
+                status = "partial"
+
+            records.append({
+                "student_id": student.id,
+                "student_name": f"{student.first_name} {student.last_name}",
+                "lrn": student.lrn or "",
+                "grade": student.current_grade_level or student.grade or "",
+                "section": student.section or "",
+                "total_tuition": total_tuition,
+                "amount_paid": amount_paid,
+                "balance": balance,
+                "status": status,
+                "payment_count": pa.get("payment_count", 0),
+                "latest_payment_date": pa.get("latest_payment_date"),
+                "latest_payment_method": None,
+                "school_year": student.school_year or "",
+            })
+
+        records.sort(key=lambda r: r["student_name"].lower())
+
+        page = self.paginate_queryset(records)
+        if page is not None:
+            serializer = TuitionRecordSerializer(page, many=True)
+            return self.get_paginated_response(serializer.data)
+
+        serializer = TuitionRecordSerializer(records, many=True)
+        return Response(serializer.data)
+
     def create(self, request, *args, **kwargs):
         """Create a tuition payment and update student balance"""
         from django.db import transaction
@@ -1432,11 +1505,14 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
         amount = request.data.get("amount")
         amount_paid = request.data.get("amount_paid")
         payment_method = request.data.get("payment_method", "Cash")
+        payment_date = request.data.get("payment_date")
         description = request.data.get("description", "")
+        notes = request.data.get("notes", "")
         gcash_number = request.data.get("gcash_number", "")
         gcash_reference = request.data.get("gcash_reference", "")
         check_number = request.data.get("check_number", "")
         check_bank = request.data.get("check_bank", "")
+        school_year = request.data.get("school_year", "")
 
         if not student_id:
             return Response(
@@ -1471,6 +1547,8 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
 
             student.tuition_balance = total - paid
             student.tuition_fee = total
+            if school_year:
+                student.school_year = school_year
             student.save()
 
             # Create an initial payment record if amount_paid > 0
@@ -1480,10 +1558,21 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
                     "bank_transfer": "Bank Transfer", "card": "Credit/Debit Card",
                 }
                 method = method_map.get(payment_method.lower(), "Cash")
+                ref_number = self._generate_reference_number()
+                parsed_payment_date = None
+                if payment_date:
+                    try:
+                        parsed_payment_date = datetime.strptime(payment_date, "%Y-%m-%d").date()
+                    except:
+                        pass
                 payment = TuitionPayment.objects.create(
                     student=student,
                     amount=paid,
                     method=method,
+                    reference_number=ref_number,
+                    payment_date=parsed_payment_date,
+                    payment_method=payment_method,
+                    notes=notes or None,
                     remarks=description or "Initial payment upon enrollment",
                 )
             else:
@@ -1492,11 +1581,16 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
             return Response(
                 {
                     "id": payment.id if payment else None,
+                    "reference_number": payment.reference_number if payment else None,
                     "student_id": student.id,
                     "student_name": f"{student.first_name} {student.last_name}",
+                    "lrn": student.lrn or "",
+                    "grade": student.current_grade_level or student.grade or "",
                     "total_tuition": float(total),
                     "amount_paid": float(paid),
                     "remaining_balance": float(student.tuition_balance),
+                    "payment_date": payment_date,
+                    "payment_method": payment_method,
                     "is_initial_setup": True,
                 },
                 status=status.HTTP_201_CREATED,
@@ -1539,12 +1633,24 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
                     f"{check_bank} - {check_number}" if check_bank else check_number
                 )
 
+            ref_number = self._generate_reference_number()
+            parsed_payment_date = None
+            if payment_date:
+                try:
+                    parsed_payment_date = datetime.strptime(payment_date, "%Y-%m-%d").date()
+                except:
+                    pass
+
             payment = TuitionPayment.objects.create(
                 student=student,
                 amount=amount,
                 method=method,
                 gcash_number=gcash_number or None,
                 reference_no=reference_no or None,
+                reference_number=ref_number,
+                payment_date=parsed_payment_date,
+                payment_method=payment_method,
+                notes=notes or None,
                 remarks=description or None,
             )
 
@@ -1552,21 +1658,28 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
             student.tuition_balance = max(
                 Decimal("0"), student.tuition_balance - amount
             )
+            if school_year:
+                student.school_year = school_year
             student.save()
 
         # Return response with payment details for receipt
         return Response(
             {
                 "id": payment.id,
+                "reference_number": payment.reference_number,
                 "student_id": student.id,
                 "student_name": f"{student.first_name} {student.last_name}",
+                "lrn": student.lrn or "",
+                "grade": student.current_grade_level or student.grade or "",
                 "amount": float(amount),
                 "method": method,
                 "payment_method": payment_method,
+                "payment_date": payment_date,
                 "gcash_number": gcash_number,
                 "gcash_reference": gcash_reference,
                 "check_number": check_number,
                 "reference_no": reference_no,
+                "notes": notes,
                 "remarks": description,
                 "previous_balance": previous_balance,
                 "remaining_balance": float(student.tuition_balance),

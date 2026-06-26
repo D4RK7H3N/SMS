@@ -78,6 +78,10 @@ class TuitionPayment(models.Model):
     method = models.CharField(max_length=50, choices=METHOD_CHOICES)
     gcash_number = models.CharField(max_length=50, blank=True, null=True)
     reference_no = models.CharField(max_length=100, blank=True, null=True)
+    reference_number = models.CharField(max_length=20, unique=True, blank=True, null=True)
+    payment_date = models.DateField(blank=True, null=True)
+    payment_method = models.CharField(max_length=50, blank=True, null=True)
+    notes = models.TextField(blank=True, null=True)
     remarks = models.TextField(blank=True, null=True)
     date = models.DateTimeField(auto_now_add=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -88,6 +92,7 @@ class TuitionPayment(models.Model):
         indexes = [
             models.Index(fields=['student', '-date']),
             models.Index(fields=['method']),
+            models.Index(fields=['reference_number']),
         ]
     
     def __str__(self):

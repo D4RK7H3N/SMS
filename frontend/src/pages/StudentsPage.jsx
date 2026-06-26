@@ -115,6 +115,67 @@ export default function StudentsPage() {
   const uniqueSections = [...new Set(students.map(s => s.section).filter(Boolean))].sort()
   const uniqueTracks = [...new Set(students.map(s => s.track_strand || s.strand_name).filter(Boolean))].sort()
 
+  const inferLevelType = (gradeLevel) => {
+    if (!gradeLevel) return 'ALL'
+    const g = gradeLevel.toLowerCase()
+    if (g.includes('grade')) return 'SHS'
+    if (g.includes('bundled') || g.includes('year')) return 'BUN'
+    if (g.includes('college')) return 'COL'
+    return 'ALL'
+  }
+
+  const ensureSectionExists = async (sectionName, gradeLevel) => {
+    const trimmed = (sectionName || '').trim()
+    if (!trimmed) return
+    const lower = trimmed.toLowerCase()
+    const exists = sections.some(s => (s.name || '').toLowerCase() === lower)
+    if (exists) return
+    try {
+      const payload = {
+        name: trimmed,
+        level_type: inferLevelType(gradeLevel),
+        grade_year: gradeLevel || '',
+      }
+      const created = await academicAPI.createSection(payload)
+      setSections(prev => [...prev, created])
+    } catch (err) {
+      console.error('Auto-create section failed:', err?.response?.data)
+    }
+  }
+
+  const generateCode = (name) => {
+    if (!name) return 'GEN'
+    return name.split(/\s+/).slice(0, 4).map(w => w[0]).join('').toUpperCase() || 'GEN'
+  }
+
+  const ensureTrackStrandExists = async (trackStrand) => {
+    const trimmed = (trackStrand || '').trim()
+    if (!trimmed) return
+    const lower = trimmed.toLowerCase()
+    const trackExists = tracks.some(t => (t.name || '').toLowerCase() === lower)
+    if (trackExists) return
+    const strandExists = tracks.some(t =>
+      (t.strands || []).some(s => (s.name || '').toLowerCase() === lower)
+    )
+    if (strandExists) return
+    try {
+      let trackName, strandName
+      if (trimmed.includes(' - ')) {
+        [trackName, strandName] = trimmed.split(' - ', 2).map(s => s.trim())
+      } else {
+        trackName = 'General Track'
+        strandName = trimmed
+      }
+      const trackCode = generateCode(trackName)
+      const trackCreated = await academicAPI.createTrack({ name: trackName, code: trackCode, level_type: 'SHS' })
+      setTracks(prev => [...prev, trackCreated])
+      const strandCode = generateCode(strandName)
+      await academicAPI.createStrand({ track: trackCreated.id, name: strandName, code: strandCode })
+    } catch (err) {
+      console.error('Auto-create track/strand failed:', err?.response?.data)
+    }
+  }
+
   const handleOpenAdd = () => {
     setEditingStudent(null)
     setAddEditForm({
@@ -163,6 +224,8 @@ export default function StudentsPage() {
     setSaving(true)
     setAddEditError(null)
     try {
+      await ensureSectionExists(addEditForm.section, addEditForm.current_grade_level)
+      await ensureTrackStrandExists(addEditForm.track_strand)
       const payload = { ...addEditForm }
       if (editingStudent) {
         await studentsAPI.update(editingStudent.id, payload)

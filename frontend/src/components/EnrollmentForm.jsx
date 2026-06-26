@@ -1,6 +1,20 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import ActionButton from './ActionButton'
-import { studentsAPI } from '../services/api'
+import { studentsAPI, academicAPI } from '../services/api'
+
+const inferLevelType = (gradeLevel) => {
+  if (!gradeLevel) return 'ALL'
+  const g = gradeLevel.toLowerCase()
+  if (g.includes('grade')) return 'SHS'
+  if (g.includes('bundled') || g.includes('year')) return 'BUN'
+  if (g.includes('college')) return 'COL'
+  return 'ALL'
+}
+
+const generateCode = (name) => {
+  if (!name) return 'GEN'
+  return name.split(/\s+/).slice(0, 4).map(w => w[0]).join('').toUpperCase() || 'GEN'
+}
 
 export default function EnrollmentForm({ initial = {}, onSaved, onCancel, title = 'Student Enrollment' }) {
   const [form, setForm] = useState({
@@ -25,6 +39,60 @@ export default function EnrollmentForm({ initial = {}, onSaved, onCancel, title 
   })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  const [sections, setSections] = useState([])
+  const [tracks, setTracks] = useState([])
+
+  useEffect(() => {
+    academicAPI.getSections().then(d => setSections(Array.isArray(d) ? d : d.results || [])).catch(() => {})
+    academicAPI.getTracks().then(d => setTracks(Array.isArray(d) ? d : d.results || [])).catch(() => {})
+  }, [])
+
+  const ensureSectionExists = async (sectionName, gradeLevel) => {
+    const trimmed = (sectionName || '').trim()
+    if (!trimmed) return
+    const lower = trimmed.toLowerCase()
+    const exists = sections.some(s => (s.name || '').toLowerCase() === lower)
+    if (exists) return
+    try {
+      const payload = {
+        name: trimmed,
+        level_type: inferLevelType(gradeLevel),
+        grade_year: gradeLevel || '',
+      }
+      const created = await academicAPI.createSection(payload)
+      setSections(prev => [...prev, created])
+    } catch (err) {
+      console.error('Auto-create section failed:', err?.response?.data)
+    }
+  }
+
+  const ensureTrackStrandExists = async (trackStrand) => {
+    const trimmed = (trackStrand || '').trim()
+    if (!trimmed) return
+    const lower = trimmed.toLowerCase()
+    const trackExists = tracks.some(t => (t.name || '').toLowerCase() === lower)
+    if (trackExists) return
+    const strandExists = tracks.some(t =>
+      (t.strands || []).some(s => (s.name || '').toLowerCase() === lower)
+    )
+    if (strandExists) return
+    try {
+      let trackName, strandName
+      if (trimmed.includes(' - ')) {
+        [trackName, strandName] = trimmed.split(' - ', 2).map(s => s.trim())
+      } else {
+        trackName = 'General Track'
+        strandName = trimmed
+      }
+      const trackCode = generateCode(trackName)
+      const trackCreated = await academicAPI.createTrack({ name: trackName, code: trackCode, level_type: 'SHS' })
+      setTracks(prev => [...prev, trackCreated])
+      const strandCode = generateCode(strandName)
+      await academicAPI.createStrand({ track: trackCreated.id, name: strandName, code: strandCode })
+    } catch (err) {
+      console.error('Auto-create track/strand failed:', err?.response?.data)
+    }
+  }
 
   const handleChange = (key) => (e) => setForm({ ...form, [key]: e.target.value })
 
@@ -39,6 +107,8 @@ export default function EnrollmentForm({ initial = {}, onSaved, onCancel, title 
         setSaving(false)
         return
       }
+      await ensureSectionExists(form.section, form.current_grade_level)
+      await ensureTrackStrandExists(form.track_strand)
       const payload = { ...form }
       const created = await studentsAPI.create(payload)
       if (onSaved) onSaved(created)
@@ -144,7 +214,7 @@ export default function EnrollmentForm({ initial = {}, onSaved, onCancel, title 
         </div>
       </div>
 
-      {error && <p className="text-sm text-red-600 mt-2">{JSON.stringify(error)}</p>}
+      {error && <p className="text-sm text-red-600 mt-2">{typeof error === 'string' ? error : JSON.stringify(error)}</p>}
 
       <div className="mt-4 flex justify-end gap-2">
         <ActionButton variant="secondary" onClick={onCancel}>Cancel</ActionButton>
