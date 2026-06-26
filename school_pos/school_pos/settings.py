@@ -335,7 +335,7 @@ CSRF_TRUSTED_ORIGINS = [
 # SECURITY SETTINGS (for LAN only)
 # ============================================================================
 # For production, set these to True and use HTTPS
-SECURE_SSL_REDIRECT = os.getenv("SECURE_SSL_REDIRECT", "False").lower() in ["true", "1", "yes"]
+SECURE_SSL_REDIRECT = False
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_SECURITY_POLICY = False  # Allow Electron app to load resources
