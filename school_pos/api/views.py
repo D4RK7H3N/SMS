@@ -1585,7 +1585,7 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
                     "student_id": student.id,
                     "student_name": f"{student.first_name} {student.last_name}",
                     "lrn": student.lrn or "",
-                    "grade": student.current_grade_level or student.grade or "",
+                "grade": student.display_level(),
                     "total_tuition": float(total),
                     "amount_paid": float(paid),
                     "remaining_balance": float(student.tuition_balance),
