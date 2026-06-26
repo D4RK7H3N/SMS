@@ -1546,7 +1546,7 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
                 )
 
             student.tuition_balance = total - paid
-            student.tuition_fee = total
+            student.custom_tuition_fee = total
             if school_year:
                 student.school_year = school_year
             student.save()
