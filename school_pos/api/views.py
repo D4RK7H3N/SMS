@@ -1460,6 +1460,8 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
             pa = payment_agg.get(student.id, {})
             total_tuition = float(student.custom_tuition_fee or 0)
             amount_paid = float(pa.get("amount_paid") or 0)
+            if total_tuition == 0:
+                total_tuition = float(student.tuition_balance or 0) + amount_paid
             balance = total_tuition - amount_paid
             if balance < 0:
                 balance = 0
