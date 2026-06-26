@@ -1473,9 +1473,9 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
             records.append({
                 "student_id": student.id,
                 "student_name": f"{student.first_name} {student.last_name}",
-                "lrn": student.lrn or "",
-                "grade": student.current_grade_level or "",
-                "section": student.section or "",
+                "lrn": getattr(student, "lrn", "") or "",
+                "grade": getattr(student, "current_grade_level", "") or "",
+                "section": getattr(student, "section", "") or "",
                 "total_tuition": total_tuition,
                 "amount_paid": amount_paid,
                 "balance": balance,
