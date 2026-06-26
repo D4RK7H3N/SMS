@@ -1444,7 +1444,7 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
         from django.db.models import Sum, Max as MaxDate, Count
 
         students_with_data = Student.objects.filter(
-            Q(tuition_fee__gt=0) | Q(tuition_payments__isnull=False)
+            Q(custom_tuition_fee__gt=0) | Q(tuition_payments__isnull=False)
         ).distinct()
 
         agg = TuitionPayment.objects.values("student_id").annotate(
@@ -1458,7 +1458,7 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
         records = []
         for student in students_with_data:
             pa = payment_agg.get(student.id, {})
-            total_tuition = float(student.tuition_fee or 0)
+            total_tuition = float(student.custom_tuition_fee or 0)
             amount_paid = float(pa.get("amount_paid") or 0)
             balance = total_tuition - amount_paid
             if balance < 0:
