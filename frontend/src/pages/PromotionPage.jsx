@@ -57,7 +57,7 @@ export default function PromotionPage() {
     { label: '2nd Year → Graduate', value: counts.bundled_year_2_to_graduate || 0, icon: GraduationCap, statBg: 'bg-amber-50', iconBg: 'bg-amber-100', iconColor: 'text-amber-600' },
   ]
 
-  const renderGroup = (title, students, icon: Icon) => (
+  const renderGroup = (title, students, Icon) => (
     <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
       <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
         <h3 className="font-semibold text-gray-800 flex items-center gap-2">
