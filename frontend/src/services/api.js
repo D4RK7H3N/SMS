@@ -129,6 +129,16 @@ export const studentsAPI = {
     const response = await apiClient.get('/api/students/statistics/')
     return response.data
   },
+
+  promotionPreview: async (type = 'all') => {
+    const response = await apiClient.get(`/api/students/promotion_preview/?type=${type}`)
+    return response.data
+  },
+
+  promoteStudents: async (type = 'all') => {
+    const response = await apiClient.post('/api/students/promote_students/', { type })
+    return response.data
+  },
 }
 
 export const academicAPI = {

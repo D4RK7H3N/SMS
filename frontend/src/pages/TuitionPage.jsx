@@ -7,7 +7,7 @@ import {
   Search, Plus, Download, GraduationCap, Receipt, AlertCircle,
   Loader2, Check, X, FileText, Edit, Trash2, AlertTriangle,
   ChevronLeft, ChevronRight, Filter, CreditCard,
-  Banknote, Calendar, User, BookOpen, Clock, Printer
+  Banknote, Calendar, User, BookOpen, Clock, Printer, ArrowRight
 } from 'lucide-react'
 import PesoSign from '../components/PesoSign'
 
@@ -61,6 +61,7 @@ export default function TuitionPage() {
   const [deleteConfirm, setDeleteConfirm] = useState(null)
   const [deleting, setDeleting] = useState(false)
   const [receiptData, setReceiptData] = useState(null)
+  const [promoting, setPromoting] = useState(false)
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type })
@@ -342,6 +343,36 @@ export default function TuitionPage() {
       showToast('Failed to settle balance', 'error')
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handlePromoteStudent = async () => {
+    if (!soaRecord) return
+    const grade = soaRecord.grade
+    let updateData = {}
+    let targetLabel = ''
+    if (grade === 'Grade 11') { updateData = { shs_grade: '12' }; targetLabel = 'Grade 12' }
+    else if (grade === 'College 1st Year') { updateData = { college_year: '2' }; targetLabel = 'College 2nd Year' }
+    else if (grade === 'Grade 12' || grade === 'College 2nd Year') {
+      if (!window.confirm(`This will mark ${soaRecord.studentName} as Graduated. Continue?`)) return
+      updateData = { enrollment_status: 'Graduated' }; targetLabel = 'Graduated'
+    } else {
+      showToast('This student cannot be promoted from their current grade level', 'error')
+      return
+    }
+    if (!window.confirm(`Promote ${soaRecord.studentName} to ${targetLabel}? Tuition will be updated automatically for payee students.`)) return
+    setPromoting(true)
+    try {
+      await studentsAPI.patch(soaRecord.student_id, updateData)
+      setShowSOAModal(false)
+      setSoaRecord(null)
+      showToast(`${soaRecord.studentName} promoted to ${targetLabel}`)
+      fetchData()
+    } catch (err) {
+      console.error('Promotion error:', err)
+      showToast(err.response?.data?.detail || 'Failed to promote student', 'error')
+    } finally {
+      setPromoting(false)
     }
   }
 
@@ -846,10 +877,15 @@ export default function TuitionPage() {
               </div>
             </div>
             <div className="px-6 py-4 border-t border-gray-100 flex justify-between gap-3 no-print">
-              <div>
+              <div className="flex gap-2 flex-wrap">
                 {soaRecord.balance > 0 && (
                   <ActionButton onClick={handleSettleBalance} loading={saving} icon={Check} size="sm">
                     Settle Balance
+                  </ActionButton>
+                )}
+                {['Grade 11', 'Grade 12', 'College 1st Year', 'College 2nd Year'].includes(soaRecord.grade) && (
+                  <ActionButton onClick={handlePromoteStudent} loading={promoting} variant="secondary" icon={ArrowRight} size="sm">
+                    {soaRecord.grade === 'Grade 12' || soaRecord.grade === 'College 2nd Year' ? 'Mark Graduated' : 'Promote & Update Tuition'}
                   </ActionButton>
                 )}
               </div>

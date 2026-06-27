@@ -30,6 +30,7 @@ import {
   LogOut,
   GraduationCap as SchoolIcon,
   Home,
+  ArrowRight,
 } from 'lucide-react'
 
 const navigationGroups = [
@@ -47,6 +48,7 @@ const navigationGroups = [
       { path: '/tracks', label: 'Tracks', icon: GitBranch },
       { path: '/courses', label: 'Courses', icon: BookOpen },
       { path: '/enroll', label: 'Enroll', icon: UserPlus },
+      { path: '/promotion', label: 'Promotion', icon: ArrowRight },
       { path: '/dropouts', label: 'Dropouts', icon: UserMinus },
     ]
   },

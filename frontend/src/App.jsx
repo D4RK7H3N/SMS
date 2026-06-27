@@ -13,6 +13,7 @@ const TracksPage = lazy(() => import('./pages/TracksPage'))
 const CoursesPage = lazy(() => import('./pages/CoursesPage'))
 const EnrollPage = lazy(() => import('./pages/EnrollPage'))
 const DropoutsPage = lazy(() => import('./pages/DropoutsPage'))
+const PromotionPage = lazy(() => import('./pages/PromotionPage'))
 const CashierPage = lazy(() => import('./pages/CashierPage'))
 const TuitionPage = lazy(() => import('./pages/TuitionPage'))
 const RevenuePage = lazy(() => import('./pages/RevenuePage'))
@@ -79,6 +80,7 @@ const routeTitles = {
   '/courses': 'Courses',
   '/enroll': 'Enrollment',
   '/dropouts': 'Dropouts',
+  '/promotion': 'Promotion',
   '/cashier': 'Cashier',
   '/tuition': 'Tuition',
   '/revenue': 'Revenue',
@@ -152,6 +154,7 @@ function App() {
           <Route path="/courses" element={<ProtectedRoute><MainLayout><CoursesPage /></MainLayout></ProtectedRoute>} />
           <Route path="/enroll" element={<ProtectedRoute><MainLayout><EnrollPage /></MainLayout></ProtectedRoute>} />
           <Route path="/dropouts" element={<ProtectedRoute><MainLayout><DropoutsPage /></MainLayout></ProtectedRoute>} />
+          <Route path="/promotion" element={<ProtectedRoute><MainLayout><PromotionPage /></MainLayout></ProtectedRoute>} />
           <Route path="/cashier" element={<ProtectedRoute><MainLayout><CashierPage /></MainLayout></ProtectedRoute>} />
           <Route path="/tuition" element={<ProtectedRoute><MainLayout><TuitionPage /></MainLayout></ProtectedRoute>} />
           <Route path="/revenue" element={<ProtectedRoute><MainLayout><RevenuePage /></MainLayout></ProtectedRoute>} />
