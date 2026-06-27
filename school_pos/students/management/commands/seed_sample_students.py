@@ -36,9 +36,14 @@ class Command(BaseCommand):
         parser.add_argument("--clear", action="store_true", help="Delete all existing students first")
 
     def handle(self, *args, **options):
-        from tracks.models import Strand
+        from tracks.models import Strand, Track
         from tuition.models import TuitionPayment
         from datetime import date
+
+        # Auto-create tracks and strands if missing
+        for code, name in [("STEM", "Science, Technology, Engineering, and Mathematics"), ("ABM", "Accountancy, Business, and Management"), ("HUMSS", "Humanities and Social Sciences"), ("BSCS", "Bachelor of Science in Computer Science"), ("BSBA", "Bachelor of Science in Business Administration")]:
+            track, _ = Track.objects.get_or_create(name="Senior High School" if code in ("STEM", "ABM", "HUMSS") else "Bundled College", defaults={"code": "SHS" if code in ("STEM", "ABM", "HUMSS") else "BUN"})
+            Strand.objects.get_or_create(code=code, defaults={"name": name, "track": track})
 
         if options["clear"]:
             confirm = input("Delete ALL existing students? (yes/no): ")
@@ -51,7 +56,6 @@ class Command(BaseCommand):
 
         created = 0
         skipped = 0
-        school_year = f"{timezone.now().year}-{timezone.now().year + 1}"
 
         for data in SAMPLE_STUDENTS:
             lrn = data["lrn"]
@@ -66,8 +70,6 @@ class Command(BaseCommand):
             strand = None
             if strand_code:
                 strand = Strand.objects.filter(code=strand_code).first()
-                if not strand:
-                    self.stdout.write(self.style.WARNING(f"  Strand '{strand_code}' not found; linking None"))
 
             student = Student.objects.create(
                 lrn=lrn,
@@ -83,7 +85,6 @@ class Command(BaseCommand):
                 course=data.get("course", ""),
                 custom_tuition_fee=tuition,
                 tuition_balance=tuition - paid,
-                school_year=school_year,
                 enrollment_status="New",
                 status="Active",
                 student_type="Payee",
