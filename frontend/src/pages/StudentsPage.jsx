@@ -8,9 +8,9 @@ import { Search, Download, Users, MoreHorizontal, Loader2, Printer, X, Filter, C
 import PesoSign from '../components/PesoSign'
 import { studentsAPI, academicAPI, financeAPI } from '../services/api'
 
-const ITEMS_PER_PAGE = 10
+const ITEMS_PER_PAGE = 20
 
-const gradeLevels = ['Grade 11', 'Grade 12', '1st Year Bundled', '2nd Year Bundled']
+const gradeLevels = ['Grade 11', 'Grade 12', 'College 1st Year', 'College 2nd Year']
 const genderOptions = ['Male', 'Female']
 const paymentMethods = ['Cash', 'GCash', 'Bank Transfer']
 

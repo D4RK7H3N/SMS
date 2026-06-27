@@ -11,8 +11,8 @@ import {
 } from 'lucide-react'
 import PesoSign from '../components/PesoSign'
 
-const ITEMS_PER_PAGE = 10
-const gradeLevels = ['Grade 11', 'Grade 12', '1st Year Bundled', '2nd Year Bundled']
+const ITEMS_PER_PAGE = 20
+const gradeLevels = ['Grade 11', 'Grade 12', 'College 1st Year', 'College 2nd Year']
 const paymentMethods = ['Cash', 'GCash', 'Bank Transfer']
 const statusFilters = [
   { value: 'all', label: 'All Status' },
