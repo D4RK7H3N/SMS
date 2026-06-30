@@ -172,7 +172,7 @@ class StudentSerializer(serializers.ModelSerializer):
         write_only=True, required=False, allow_null=True
     )
     date_of_birth = serializers.DateField(
-        required=False, allow_null=True, allow_blank=True
+        required=False, allow_null=True
     )
 
     class Meta:
