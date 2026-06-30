@@ -233,6 +233,7 @@ def tuition_receipt(request, payment_id):
     )
 
 
+@login_required
 def sale_receipt(request, sale_id):
     """Printable POS sale receipt"""
     sale = get_object_or_404(Sale, id=sale_id)
