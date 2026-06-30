@@ -280,6 +280,7 @@ export default function StudentsPage() {
   const calculatedBalance = (parseFloat(editTuitionForm.total_tuition) || 0) - (parseFloat(editTuitionForm.amount_paid) || 0)
 
   const handleSaveTuition = async () => {
+    if (savingTuition) return
     const totalTuit = parseFloat(editTuitionForm.total_tuition)
     const amountPaid = parseFloat(editTuitionForm.amount_paid)
     if (!totalTuit || totalTuit <= 0) { showToast('Total tuition must be greater than 0', 'error'); return }
@@ -309,6 +310,7 @@ export default function StudentsPage() {
   }
 
   const handleDeleteStudent = async (student) => {
+    if (deleting) return
     setDeleting(true)
     try {
       await studentsAPI.delete(student.id)

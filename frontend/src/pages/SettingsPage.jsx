@@ -83,6 +83,7 @@ export default function SettingsPage() {
   }
 
   const handleExportAllData = async () => {
+    if (exporting) return
     setExporting(true)
     try {
       const data = {
@@ -108,6 +109,7 @@ export default function SettingsPage() {
   }
 
   const handleBackupDatabase = async () => {
+    if (backing) return
     setBacking(true)
     try {
       const backupData = {

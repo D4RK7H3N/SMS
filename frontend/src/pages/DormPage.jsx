@@ -176,6 +176,7 @@ export default function DormPage() {
   }
 
   const handleSaveBuilding = async () => {
+    if (savingBuilding) return
     if (!buildingForm.name.trim()) {
       setBuildingError('Building name is required')
       return
@@ -243,6 +244,7 @@ export default function DormPage() {
   }
 
   const handleSaveRoom = async () => {
+    if (savingRoom) return
     if (!roomForm.building) {
       setRoomError('Building is required')
       return
@@ -303,6 +305,7 @@ export default function DormPage() {
   }
 
   const handleSaveAssignment = async () => {
+    if (savingAssignment) return
     if (!assignForm.student) {
       setAssignError('Student is required')
       return
@@ -344,7 +347,7 @@ export default function DormPage() {
   }
 
   const handleDelete = async () => {
-    if (!deleteConfirm) return
+    if (deleting || !deleteConfirm) return
     setDeleting(true)
     try {
       if (deleteType === 'building') {

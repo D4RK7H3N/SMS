@@ -91,8 +91,9 @@ export default function SchoolConfigPage() {
   }
 
   const handleSave = async () => {
+    if (saving) return
+    setSaving(true)
     try {
-      setSaving(true)
       setEditing(false)
 
       let data

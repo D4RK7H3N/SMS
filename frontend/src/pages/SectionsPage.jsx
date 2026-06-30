@@ -12,6 +12,7 @@ export default function SectionsPage() {
   const [showAdd, setShowAdd] = useState(false)
   const [addForm, setAddForm] = useState({ name: '', grade_level: '', track: '' })
   const [toast, setToast] = useState(null)
+  const [saving, setSaving] = useState(false)
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type })
@@ -57,6 +58,8 @@ export default function SectionsPage() {
   }
 
   const handleSave = async () => {
+    if (saving) return
+    setSaving(true)
     try {
       await academicAPI.createSection(addForm)
       handleCloseModal()
@@ -65,6 +68,8 @@ export default function SectionsPage() {
     } catch (err) {
       console.error('Failed to add section', err)
       showToast('Failed to add section', 'error')
+    } finally {
+      setSaving(false)
     }
   }
 

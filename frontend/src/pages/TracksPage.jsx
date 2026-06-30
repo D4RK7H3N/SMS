@@ -13,6 +13,7 @@ export default function TracksPage() {
   const [showAdd, setShowAdd] = useState(false)
   const [addForm, setAddForm] = useState({ code: '', name: '' })
   const [toast, setToast] = useState(null)
+  const [saving, setSaving] = useState(false)
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type })
@@ -58,6 +59,8 @@ export default function TracksPage() {
   }
 
   const handleSave = async () => {
+    if (saving) return
+    setSaving(true)
     try {
       await academicAPI.createTrack(addForm)
       handleCloseModal()
@@ -66,6 +69,8 @@ export default function TracksPage() {
     } catch (err) {
       console.error('Failed to add track', err)
       showToast('Failed to add track', 'error')
+    } finally {
+      setSaving(false)
     }
   }
 

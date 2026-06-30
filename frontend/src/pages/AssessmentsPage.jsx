@@ -15,6 +15,7 @@ export default function AssessmentsPage() {
   const [showModal, setShowModal] = useState(false)
   const [showSubmitGrades, setShowSubmitGrades] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
 
   const [form, setForm] = useState({
@@ -239,6 +240,7 @@ export default function AssessmentsPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (submitting) return
     if (!validateForm(form)) return
 
     setSubmitting(true)
@@ -293,6 +295,7 @@ export default function AssessmentsPage() {
 
   const handleSubmitGrades = async (e) => {
     e.preventDefault()
+    if (submitting) return
     if (!validateForm(submitGradesForm)) return
 
     setSubmitting(true)
@@ -320,12 +323,16 @@ export default function AssessmentsPage() {
   }
 
   const handleDelete = async (id) => {
+    if (deleting) return
     if (!window.confirm('Are you sure you want to delete this assessment?')) return
+    setDeleting(true)
     try {
       await academicAPI.deleteAssessment(id)
       fetchData()
     } catch (error) {
       console.error('Failed to delete assessment:', error)
+    } finally {
+      setDeleting(false)
     }
   }
 

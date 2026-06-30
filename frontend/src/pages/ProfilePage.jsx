@@ -52,8 +52,9 @@ export default function ProfilePage() {
   }
 
   const handleSave = async () => {
+    if (saving) return
+    setSaving(true)
     try {
-      setSaving(true)
       setStatus({ type: '', message: '' })
       const payload = { ...form }
       if (avatarFile) {

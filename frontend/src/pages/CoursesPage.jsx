@@ -13,6 +13,7 @@ export default function CoursesPage() {
   const [showAdd, setShowAdd] = useState(false)
   const [addForm, setAddForm] = useState({ code: '', name: '', grade_level: '', units: '' })
   const [toast, setToast] = useState(null)
+  const [saving, setSaving] = useState(false)
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type })
@@ -68,6 +69,8 @@ export default function CoursesPage() {
   }
 
   const handleSave = async () => {
+    if (saving) return
+    setSaving(true)
     try {
       await academicAPI.createCourse(addForm)
       handleCloseModal()
@@ -76,6 +79,8 @@ export default function CoursesPage() {
     } catch (err) {
       console.error('Failed to add course', err)
       showToast('Failed to add course', 'error')
+    } finally {
+      setSaving(false)
     }
   }
 

@@ -31,6 +31,7 @@ export default function PromotionPage() {
   useEffect(() => { fetchPreview() }, [])
 
   const handlePromote = async (type) => {
+    if (promoting) return
     if (!window.confirm(`Promote all ${type === 'shs' ? 'SHS' : type === 'bundled' ? 'Bundled' : ''} students to the next year level?`)) return
     setPromoting(true)
     setResult(null)

@@ -196,6 +196,7 @@ export default function DropoutsPage() {
   }
 
   const handleSaveDropout = async () => {
+    if (saving) return
     if (!validateForm()) return
     setSaving(true)
     setFormError(null)
@@ -225,6 +226,7 @@ export default function DropoutsPage() {
   }
 
   const handleDeleteRecord = async () => {
+    if (deleting) return
     setDeleting(true)
     try {
       await studentsAPI.patch(deleteConfirm.id, { status: 'Active', dropout_status: 'deleted' })
@@ -240,6 +242,7 @@ export default function DropoutsPage() {
   }
 
   const handleReinstate = async () => {
+    if (reinstatement) return
     setReinstatement(true)
     try {
       await studentsAPI.patch(reinstateConfirm.id, {

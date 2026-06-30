@@ -232,6 +232,7 @@ export default function TuitionPage() {
   }
 
   const handleSaveTuition = async () => {
+    if (saving) return
     if (!validateForm()) return
     setSaving(true)
     setFormError(null)
@@ -273,6 +274,7 @@ export default function TuitionPage() {
   }
 
   const handleDeleteRecord = async () => {
+    if (deleting) return
     setDeleting(true)
     try {
       await financeAPI.deleteTuition(deleteConfirm.id)
@@ -361,6 +363,7 @@ export default function TuitionPage() {
       return
     }
     if (!window.confirm(`Promote ${soaRecord.studentName} to ${targetLabel}? Tuition will be updated automatically for payee students.`)) return
+    if (promoting) return
     setPromoting(true)
     try {
       await studentsAPI.patch(soaRecord.student_id, updateData)
