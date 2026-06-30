@@ -219,6 +219,7 @@ export default function StudentsPage() {
   }
 
   const handleSaveAddEdit = async () => {
+    if (saving) return
     const validationError = validateAddEdit()
     if (validationError) { setAddEditError(validationError); return }
     setSaving(true)

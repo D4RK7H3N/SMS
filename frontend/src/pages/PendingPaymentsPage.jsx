@@ -202,6 +202,7 @@ export default function PendingPaymentsPage() {
   }, [selectedPayment, paymentForm.amount])
 
   const handleSubmitPayment = async () => {
+    if (savingPayment) return
     const amount = parseFloat(paymentForm.amount)
     if (!amount || amount <= 0) {
       setPaymentError('Please enter a valid amount')

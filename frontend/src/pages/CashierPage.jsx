@@ -4,7 +4,7 @@ import ActionButton from '../components/ActionButton'
 import { Search, Receipt, CreditCard, Banknote, CheckCircle, Clock, Loader2, Printer, X, AlertCircle, Check, Plus, User, Users } from 'lucide-react'
 import PesoSign from '../components/PesoSign'
 import StatusBadge from '../components/StatusBadge'
-import { financeAPI, studentsAPI } from '../services/api'
+import apiClient, { financeAPI, studentsAPI } from '../services/api'
 import { useSchoolConfig } from '../contexts/SchoolConfigContext'
 
 const methodMap = {
@@ -144,16 +144,19 @@ export default function CashierPage() {
   }, 0)
 
   const findStudent = async (query) => {
-    const students = await studentsAPI.getAll()
-    const normalized = query.trim().toLowerCase()
-    return students.find((student) => {
+    const trimmed = query.trim()
+    if (!trimmed) return null
+    const response = await apiClient.get('/api/students/', { params: { search: trimmed, include_inactive: 'true' } })
+    const results = response.data.results || response.data
+    const normalized = trimmed.toLowerCase()
+    return results.find((student) => {
       const fullName = `${student.first_name || ''} ${student.last_name || ''}`.toLowerCase()
       return (
         student.lrn?.toLowerCase().includes(normalized) ||
         fullName.includes(normalized) ||
         `${student.last_name || ''} ${student.first_name || ''}`.toLowerCase().includes(normalized)
       )
-    })
+    }) || (results.length > 0 ? results[0] : null)
   }
 
   const amountDue = parseFloat(paymentData.amount) || 0
@@ -206,6 +209,7 @@ export default function CashierPage() {
   }
 
   const handleSubmitPayment = async () => {
+    if (processing) return
     setShowConfirm(false)
     setProcessing(true)
     try {

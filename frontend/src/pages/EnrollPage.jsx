@@ -115,6 +115,7 @@ export default function EnrollPage() {
   }
 
   const handleEnrollExisting = async () => {
+    if (saving) return
     if (!enrollForm.grade_level) { setFormError('Grade level is required'); return }
     setSaving(true)
     setFormError(null)
@@ -150,6 +151,7 @@ export default function EnrollPage() {
   }
 
   const handleEnrollNew = async () => {
+    if (saving) return
     if (!newStudentForm.lrn.trim()) { setFormError('LRN is required'); return }
     if (newStudentForm.lrn.replace(/\D/g, '').length !== 12) { setFormError('LRN must be exactly 12 digits'); return }
     if (!newStudentForm.first_name.trim()) { setFormError('First name is required'); return }

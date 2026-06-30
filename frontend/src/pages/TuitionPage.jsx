@@ -306,7 +306,7 @@ export default function TuitionPage() {
   }
 
   const handleSettleBalance = async () => {
-    if (!soaRecord) return
+    if (!soaRecord || saving) return
     setSaving(true)
     try {
       const payload = {
