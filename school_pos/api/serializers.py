@@ -173,7 +173,7 @@ class StudentSerializer(serializers.ModelSerializer):
     )
     date_of_birth = serializers.DateField(
         required=False, allow_null=True
-    )
+    )  # allow_null=True handles frontend sending null for empty DOB
 
     class Meta:
         model = Student
