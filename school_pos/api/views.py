@@ -1522,100 +1522,100 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        try:
-            student = Student.objects.get(id=student_id)
-        except Student.DoesNotExist:
-            return Response(
-                {"error": "Student not found"}, status=status.HTTP_404_NOT_FOUND
-            )
-
-        # Handle initial tuition setup (from enrollment) vs payment
-        if total_tuition is not None:
-            # Initial tuition setup mode — set student's balance to total_tuition minus amount_paid
+        with transaction.atomic():
             try:
-                total = Decimal(str(total_tuition))
-                paid = Decimal(str(amount_paid or 0))
+                student = Student.objects.select_for_update().get(id=student_id)
+            except Student.DoesNotExist:
+                return Response(
+                    {"error": "Student not found"}, status=status.HTTP_404_NOT_FOUND
+                )
+
+            # Handle initial tuition setup (from enrollment) vs payment
+            if total_tuition is not None:
+                # Initial tuition setup mode — set student's balance to total_tuition minus amount_paid
+                try:
+                    total = Decimal(str(total_tuition))
+                    paid = Decimal(str(amount_paid or 0))
+                except:
+                    return Response(
+                        {"error": "Invalid total_tuition or amount_paid"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                if paid > total:
+                    return Response(
+                        {"error": "Amount paid cannot exceed total tuition"},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+
+                student.tuition_balance = total - paid
+                student.custom_tuition_fee = total
+                if school_year:
+                    student.school_year = school_year
+                student.save()
+
+                # Create an initial payment record if amount_paid > 0
+                if paid > 0:
+                    method_map = {
+                        "cash": "Cash", "gcash": "GCash", "check": "Bank Transfer",
+                        "bank_transfer": "Bank Transfer", "card": "Credit/Debit Card",
+                    }
+                    method = method_map.get(payment_method.lower(), "Cash")
+                    ref_number = self._generate_reference_number()
+                    parsed_payment_date = None
+                    if payment_date:
+                        try:
+                            parsed_payment_date = datetime.strptime(payment_date, "%Y-%m-%d").date()
+                        except:
+                            pass
+                    payment = TuitionPayment.objects.create(
+                        student=student,
+                        amount=paid,
+                        method=method,
+                        reference_number=ref_number,
+                        payment_date=parsed_payment_date,
+                        payment_method=payment_method,
+                        notes=notes or None,
+                        remarks=description or "Initial payment upon enrollment",
+                    )
+                else:
+                    payment = None
+
+                return Response(
+                    {
+                        "id": payment.id if payment else None,
+                        "reference_number": payment.reference_number if payment else None,
+                        "student_id": student.id,
+                        "student_name": f"{student.first_name} {student.last_name}",
+                        "lrn": student.lrn or "",
+                        "grade": student.current_grade_level or "",
+                        "total_tuition": float(total),
+                        "amount_paid": float(paid),
+                        "remaining_balance": float(student.tuition_balance),
+                        "payment_date": payment_date,
+                        "payment_method": payment_method,
+                        "is_initial_setup": True,
+                    },
+                    status=status.HTTP_201_CREATED,
+                )
+
+            # Normal payment mode
+            if not amount:
+                return Response(
+                    {"error": "amount is required"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            try:
+                amount = Decimal(str(amount))
             except:
                 return Response(
-                    {"error": "Invalid total_tuition or amount_paid"},
-                    status=status.HTTP_400_BAD_REQUEST,
+                    {"error": "Invalid amount"}, status=status.HTTP_400_BAD_REQUEST
                 )
 
-            if paid > total:
-                return Response(
-                    {"error": "Amount paid cannot exceed total tuition"},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
+            # Store previous balance for receipt
+            previous_balance = float(student.tuition_balance)
 
-            student.tuition_balance = total - paid
-            student.custom_tuition_fee = total
-            if school_year:
-                student.school_year = school_year
-            student.save()
-
-            # Create an initial payment record if amount_paid > 0
-            if paid > 0:
-                method_map = {
-                    "cash": "Cash", "gcash": "GCash", "check": "Bank Transfer",
-                    "bank_transfer": "Bank Transfer", "card": "Credit/Debit Card",
-                }
-                method = method_map.get(payment_method.lower(), "Cash")
-                ref_number = self._generate_reference_number()
-                parsed_payment_date = None
-                if payment_date:
-                    try:
-                        parsed_payment_date = datetime.strptime(payment_date, "%Y-%m-%d").date()
-                    except:
-                        pass
-                payment = TuitionPayment.objects.create(
-                    student=student,
-                    amount=paid,
-                    method=method,
-                    reference_number=ref_number,
-                    payment_date=parsed_payment_date,
-                    payment_method=payment_method,
-                    notes=notes or None,
-                    remarks=description or "Initial payment upon enrollment",
-                )
-            else:
-                payment = None
-
-            return Response(
-                {
-                    "id": payment.id if payment else None,
-                    "reference_number": payment.reference_number if payment else None,
-                    "student_id": student.id,
-                    "student_name": f"{student.first_name} {student.last_name}",
-                    "lrn": student.lrn or "",
-                "grade": student.current_grade_level or "",
-                    "total_tuition": float(total),
-                    "amount_paid": float(paid),
-                    "remaining_balance": float(student.tuition_balance),
-                    "payment_date": payment_date,
-                    "payment_method": payment_method,
-                    "is_initial_setup": True,
-                },
-                status=status.HTTP_201_CREATED,
-            )
-
-        # Normal payment mode
-        if not amount:
-            return Response(
-                {"error": "amount is required"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        try:
-            amount = Decimal(str(amount))
-        except:
-            return Response(
-                {"error": "Invalid amount"}, status=status.HTTP_400_BAD_REQUEST
-            )
-
-        # Store previous balance for receipt
-        previous_balance = float(student.tuition_balance)
-
-        with transaction.atomic():
             # Map frontend payment method to model choices
             method_map = {
                 "cash": "Cash",
@@ -1664,32 +1664,32 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
                 student.school_year = school_year
             student.save()
 
-        # Return response with payment details for receipt
-        return Response(
-            {
-                "id": payment.id,
-                "reference_number": payment.reference_number,
-                "student_id": student.id,
-                "student_name": f"{student.first_name} {student.last_name}",
-                "lrn": student.lrn or "",
-                "grade": student.current_grade_level or "",
-                "amount": float(amount),
-                "method": method,
-                "payment_method": payment_method,
-                "payment_date": payment_date,
-                "gcash_number": gcash_number,
-                "gcash_reference": gcash_reference,
-                "check_number": check_number,
-                "reference_no": reference_no,
-                "notes": notes,
-                "remarks": description,
-                "previous_balance": previous_balance,
-                "remaining_balance": float(student.tuition_balance),
-                "created_at": payment.created_at.isoformat(),
-                "date": payment.date.isoformat(),
-            },
-            status=status.HTTP_201_CREATED,
-        )
+            # Return response with payment details for receipt
+            return Response(
+                {
+                    "id": payment.id,
+                    "reference_number": payment.reference_number,
+                    "student_id": student.id,
+                    "student_name": f"{student.first_name} {student.last_name}",
+                    "lrn": student.lrn or "",
+                    "grade": student.current_grade_level or "",
+                    "amount": float(amount),
+                    "method": method,
+                    "payment_method": payment_method,
+                    "payment_date": payment_date,
+                    "gcash_number": gcash_number,
+                    "gcash_reference": gcash_reference,
+                    "check_number": check_number,
+                    "reference_no": reference_no,
+                    "notes": notes,
+                    "remarks": description,
+                    "previous_balance": previous_balance,
+                    "remaining_balance": float(student.tuition_balance),
+                    "created_at": payment.created_at.isoformat(),
+                    "date": payment.date.isoformat(),
+                },
+                status=status.HTTP_201_CREATED,
+            )
 
     @action(detail=False, methods=["get"])
     def by_student(self, request):

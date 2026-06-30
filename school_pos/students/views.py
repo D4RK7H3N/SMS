@@ -1,5 +1,6 @@
 from django.template.loader import render_to_string
 from django.shortcuts import render, redirect, get_object_or_404
+from django.db import transaction
 from django.db.models import Q, Sum, Count, Exists, OuterRef
 from django.contrib import messages
 from django.utils import timezone
@@ -144,20 +145,22 @@ def tuition_payment(request, student_id):
             messages.error(request, "Payment amount must be greater than zero.")
             return redirect("students:tuition_payment", student_id=student.id)
 
-        # Deduct from balance
-        student.tuition_balance -= amount
-        student.save()
+        with transaction.atomic():
+            student = Student.objects.select_for_update().get(id=student_id)
+            # Deduct from balance
+            student.tuition_balance -= amount
+            student.save()
 
-        # Save the payment record
-        payment = TuitionPayment.objects.create(
-            student=student,
-            amount=amount,
-            method=method,
-            date=timezone.localtime(timezone.now()),
-            reference_no=reference_no,
-            gcash_number=gcash_number,
-            remarks=remarks,
-        )
+            # Save the payment record
+            payment = TuitionPayment.objects.create(
+                student=student,
+                amount=amount,
+                method=method,
+                date=timezone.localtime(timezone.now()),
+                reference_no=reference_no,
+                gcash_number=gcash_number,
+                remarks=remarks,
+            )
 
         # If AJAX request, return receipt HTML for modal
         if is_ajax:
@@ -462,16 +465,18 @@ def edit_tuition_payment(request, payment_id):
             messages.error(request, "Payment amount must be greater than zero.")
             return redirect("students:edit_tuition_payment", payment_id=payment_id)
         
-        # Update payment record FIRST
-        payment.amount = new_amount
-        payment.method = method
-        payment.reference_no = reference_no
-        payment.gcash_number = gcash_number
-        payment.remarks = remarks
-        payment.save()
-        
-        # Then recalculate balance from ALL payments
-        new_balance = recalculate_student_balance(student)
+        with transaction.atomic():
+            student = Student.objects.select_for_update().get(id=student.id)
+            # Update payment record FIRST
+            payment.amount = new_amount
+            payment.method = method
+            payment.reference_no = reference_no
+            payment.gcash_number = gcash_number
+            payment.remarks = remarks
+            payment.save()
+
+            # Then recalculate balance from ALL payments
+            new_balance = recalculate_student_balance(student)
         
         messages.success(request, f"Payment updated! New balance: ₱{new_balance:.2f}")
         return redirect("students:student_statement", student_id=student.id)
@@ -490,11 +495,13 @@ def delete_tuition_payment(request, payment_id):
     amount = payment.amount
     
     if request.method == "POST":
-        # Delete the payment FIRST
-        payment.delete()
-        
-        # Then recalculate balance from remaining payments
-        new_balance = recalculate_student_balance(student)
+        with transaction.atomic():
+            student = Student.objects.select_for_update().get(id=student.id)
+            # Delete the payment FIRST
+            payment.delete()
+
+            # Then recalculate balance from remaining payments
+            new_balance = recalculate_student_balance(student)
         
         messages.success(request, f"Payment of ₱{amount:.2f} deleted. New balance: ₱{new_balance:.2f}")
         return redirect("students:student_statement", student_id=student.id)
