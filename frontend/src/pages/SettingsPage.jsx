@@ -90,7 +90,7 @@ export default function SettingsPage() {
         exported_at: new Date().toISOString(),
         school_name: schoolName,
         app_version: appVersion,
-        settings: JSON.parse(localStorage.getItem('schoolConfig') || '{}'),
+        settings: (() => { try { return JSON.parse(localStorage.getItem('schoolConfig') || '{}') } catch { return {} } })(),
         notifications: notifications
       }
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })

@@ -228,6 +228,7 @@ export default function StudentsPage() {
       await ensureSectionExists(addEditForm.section, addEditForm.current_grade_level)
       await ensureTrackStrandExists(addEditForm.track_strand)
       const payload = { ...addEditForm }
+      if (!payload.date_of_birth) payload.date_of_birth = null
       if (editingStudent) {
         await studentsAPI.update(editingStudent.id, payload)
         showToast(`${payload.first_name} ${payload.last_name} updated successfully`)

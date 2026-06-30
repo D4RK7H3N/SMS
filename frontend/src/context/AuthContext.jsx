@@ -108,7 +108,8 @@ export function AuthProvider({ children }) {
       console.error('Logout API call failed:', error)
     }
 
-    localStorage.clear()
+    localStorage.removeItem('authToken')
+    localStorage.removeItem('user')
     setUser(null)
     setIsAuthenticated(false)
     const isFile = window.location.protocol === 'file:'

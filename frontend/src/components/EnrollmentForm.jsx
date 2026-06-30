@@ -114,7 +114,9 @@ export default function EnrollmentForm({ initial = {}, onSaved, onCancel, title 
       if (onSaved) onSaved(created)
     } catch (err) {
       console.error('Enrollment save failed', err)
-      setError(err?.response?.data || 'Save failed')
+      const data = err?.response?.data
+      const msg = typeof data === 'string' ? data : data?.error || data?.detail || Object.values(data || {}).flat().join(', ') || 'Save failed'
+      setError(msg)
     } finally {
       setSaving(false)
     }

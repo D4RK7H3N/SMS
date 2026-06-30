@@ -30,16 +30,21 @@ Continue improving the School Management System — shipping UI consistency, enr
 - **Security fixes applied across backend (`school_pos/`):**
   - `api/views.py` — `update_profile` now requires `old_password` to change email; `LoginViewSet` gains `LoginRateThrottle` (10/hour)
   - `students/views.py` — `@login_required` added to `tuition_payment`, `tuition_receipt`, `enroll_student`, `tuition_payment_search`
-  - `api/serializers.py` — replaced all `fields = "__all__"` with explicit whitelists (`GraduationEventSerializer`, `StudentGraduationSerializer`, `GraduationPaymentSerializer`, `StudentDetailSerializer`)
-  - `settings.py` — `ALLOWED_HOSTS`: removed wildcard `"*"` and subnet wildcard; `REST_FRAMEWORK`: removed `BasicAuthentication`, added `DEFAULT_THROTTLE_CLASSES` + `DEFAULT_THROTTLE_RATES` (`anon: 20/hour`, `user: 100/hour`)
+  - `api/serializers.py` — replaced all `fields = "__all__"` with explicit whitelists; added `date_of_birth = DateField(required=False, allow_null=True, allow_blank=True)` to fix 400 on empty string
+  - `settings.py` — `ALLOWED_HOSTS`: removed wildcard `"*"` and subnet wildcard; `REST_FRAMEWORK`: removed `BasicAuthentication`, added `DEFAULT_THROTTLE_CLASSES` + `DEFAULT_THROTTLE_RATES` (`anon: 20/hour`, `user: 1000/hour`); `DEBUG` default changed to `False`
   - CORS: `CORS_ALLOW_ALL_ORIGINS = False`, explicit `CORS_ALLOWED_ORIGINS = ["http://localhost:5173", "http://localhost:8000", "https://grafting-demote-cruelly.ngrok-free.dev"]`
   - `Vary: origin` header confirmed on responses; unauthorized origin (`evil-site.com`) returns no `Access-Control-Allow-Origin` header — CORS blocks it
+- **date_of_birth 400 fix**: `StudentsPage.jsx:231` — empty DOB converted to `null` before PUT payload; `serializers.py` — added `allow_blank=True` on DateField for resilience
+- **Logout data loss fix**: `AuthContext.jsx:111` — replaced `localStorage.clear()` with targeted `removeItem('authToken')` + `removeItem('user')` — preserves cached config/notification/receipt data
+- **Error leakage fix**: `EnrollmentForm.jsx:117` — replaced `setError(err?.response?.data)` (whole backend response) with safe string extraction
+- **SettingsPage crash fix**: `SettingsPage.jsx:93` — wrapped `JSON.parse` in try/catch for malformed `schoolConfig`
 
 ### In Progress
 - (none) — awaiting verification
 
 ### Blocked
-- (none)
+- Railway migration 0004 not yet applied (DB password auth error)
+- Existing students on Railway have `custom_tuition_fee = NULL` — SOA shows 0 tuition until re-entered
 
 ## Key Decisions
 - SOA replaces the old View modal — adds printable formal statement with payment history + running balance
@@ -53,6 +58,8 @@ Continue improving the School Management System — shipping UI consistency, enr
 - Verify SOA prints correctly and Settle Balance works
 - Rebuild the Electron installer with all changes for v1.0.1
 - Consider adding `EmailField` validation + confirmation for email changes
+- Apply migration 0004 on Railway once DB connection is fixed
+- Re-enter tuition for existing Railway students via Settle Balance
 
 ## Critical Context
 - Backend: `school_pos/.venv/Scripts/python.exe manage.py runserver 0.0.0.0:8000`
