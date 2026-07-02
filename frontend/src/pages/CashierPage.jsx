@@ -55,6 +55,11 @@ export default function CashierPage() {
     cashTendered: '',
   })
   const [showConfirm, setShowConfirm] = useState(false)
+  const [studentResults, setStudentResults] = useState([])
+  const [showStudentDropdown, setShowStudentDropdown] = useState(false)
+  const [searchingStudent, setSearchingStudent] = useState(false)
+  const [selectedStudent, setSelectedStudent] = useState(null)
+  const studentDropdownRef = useRef(null)
 
   useEffect(() => {
     fetchTransactions()
@@ -70,9 +75,48 @@ export default function CashierPage() {
     }
   }, [paymentData.paymentMethod])
 
+  useEffect(() => {
+    if (!paymentData.studentSearch.trim() || paymentType !== 'student') {
+      setStudentResults([]);
+      setShowStudentDropdown(false);
+      return
+    }
+    const timer = setTimeout(async () => {
+      setSearchingStudent(true)
+      try {
+        const res = await apiClient.get('/api/students/', { params: { search: paymentData.studentSearch.trim(), include_inactive: 'true' } })
+        const data = res.data.results || res.data
+        setStudentResults(data)
+        setShowStudentDropdown(data.length > 0)
+      } catch {
+        setStudentResults([])
+        setShowStudentDropdown(false)
+      } finally {
+        setSearchingStudent(false)
+      }
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [paymentData.studentSearch, paymentType])
+
+  useEffect(() => {
+    const handleClick = (e) => {
+      if (studentDropdownRef.current && !studentDropdownRef.current.contains(e.target)) {
+        setShowStudentDropdown(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClick)
+    return () => document.removeEventListener('mousedown', handleClick)
+  }, [])
+
   const showToast = (message, type = 'success') => {
     setToast({ message, type })
     setTimeout(() => setToast(null), 3500)
+  }
+
+  const handleSelectStudent = (student) => {
+    setSelectedStudent(student)
+    setPaymentData(prev => ({ ...prev, studentSearch: `${student.first_name} ${student.last_name} (${student.lrn})` }))
+    setShowStudentDropdown(false)
   }
 
   const fetchTransactions = async () => {
@@ -106,6 +150,9 @@ export default function CashierPage() {
           student_id: p.student,
           is_walk_in: p.is_walk_in,
           remarks: p.remarks,
+          lrn: p.lrn || p.student_lrn || '',
+          first_name: p.first_name || p.student_first_name || '',
+          last_name: p.last_name || p.student_last_name || '',
         })),
         ...tuitionList,
       ]
@@ -129,7 +176,7 @@ export default function CashierPage() {
     const query = search.trim().toLowerCase()
     const filtered = query
       ? transactions.filter((t) =>
-          `${t.student_name || ''} ${t.payer_name || ''} ${t.first_name || ''} ${t.last_name || ''}`.toLowerCase().includes(query) ||
+          `${t.student_name || ''} ${t.payer_name || ''} ${t.first_name || ''} ${t.last_name || ''} ${t.lrn || ''}`.toLowerCase().includes(query) ||
           `${t.reference_number || t.reference_no || t.id || ''}`.toLowerCase().includes(query)
         )
       : transactions
@@ -144,6 +191,7 @@ export default function CashierPage() {
   }, 0)
 
   const findStudent = async (query) => {
+    if (selectedStudent) return selectedStudent
     const trimmed = query.trim()
     if (!trimmed) return null
     const response = await apiClient.get('/api/students/', { params: { search: trimmed, include_inactive: 'true' } })
@@ -172,7 +220,7 @@ export default function CashierPage() {
         showToast('Enter a student name or LRN to continue.', 'error')
         return
       }
-      const student = await findStudent(paymentData.studentSearch)
+      const student = selectedStudent || await findStudent(paymentData.studentSearch)
       if (!student) {
         showToast('Student not found. Please check the name or LRN.', 'error')
         return
@@ -230,7 +278,7 @@ export default function CashierPage() {
       let newTotalPaid = null
 
       if (paymentType === 'student') {
-        const student = await findStudent(paymentData.studentSearch)
+        const student = selectedStudent || await findStudent(paymentData.studentSearch)
         if (!student) {
           showToast('Student not found. Please check the name or LRN.', 'error')
           return
@@ -426,15 +474,36 @@ export default function CashierPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-4">
               {paymentType === 'student' ? (
-                <div>
+                <div ref={studentDropdownRef} className="relative">
                   <label className="block text-sm font-medium text-gray-700 mb-1.5">Student / LRN</label>
                   <input
                     type="text"
                     placeholder="Enter student name or LRN"
                     value={paymentData.studentSearch}
-                    onChange={(e) => setPaymentData({...paymentData, studentSearch: e.target.value})}
+                    onChange={(e) => {
+                      setSelectedStudent(null)
+                      setPaymentData({...paymentData, studentSearch: e.target.value})
+                    }}
                     className="w-full px-4 py-2.5 border border-gray-200 rounded-xl text-sm text-gray-900 bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none transition-colors"
                   />
+                  {searchingStudent && (
+                    <Loader2 size={14} className="absolute right-3 top-[38px] animate-spin text-gray-400" />
+                  )}
+                  {showStudentDropdown && studentResults.length > 0 && (
+                    <div className="absolute z-50 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-xl shadow-lg max-h-52 overflow-y-auto">
+                      {studentResults.map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => handleSelectStudent(s)}
+                          className="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-700 border-b border-gray-50 last:border-0 transition-colors flex items-center justify-between gap-2"
+                        >
+                          <span className="font-medium truncate">{s.first_name} {s.last_name}</span>
+                          <span className="text-xs text-gray-400 shrink-0">{s.lrn}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <p className="text-xs text-gray-400 mt-1">Search by student name or LRN number</p>
                 </div>
               ) : (
@@ -868,7 +937,8 @@ export default function CashierPage() {
         @media print {
           @page { size: 13in 8.5in landscape; margin: 0.08in; padding: 0; }
           body * { visibility: hidden !important; }
-          .print-receipt, .print-receipt * { visibility: visible !important; }
+          .print-receipt, .print-receipt *, .print-area, .print-area * { visibility: visible !important; }
+          .print-area { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; }
           .print-receipt {
             position: absolute !important; left: 0 !important; top: 0 !important;
             width: 2.5in !important; max-width: 2.5in !important;
