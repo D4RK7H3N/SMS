@@ -1188,6 +1188,7 @@ class PaymentSerializer(serializers.ModelSerializer):
 
     student_name = serializers.SerializerMethodField(read_only=True)
     payer_display_name = serializers.SerializerMethodField(read_only=True)
+    student_lrn = serializers.CharField(source="student.lrn", read_only=True, default="")
 
     item_name = serializers.CharField(write_only=True, required=False, allow_blank=True)
     description = serializers.CharField(write_only=True, required=False, allow_blank=True)
@@ -1199,6 +1200,7 @@ class PaymentSerializer(serializers.ModelSerializer):
             "sale",
             "student",
             "student_name",
+            "student_lrn",
             "payer_display_name",
             "amount",
             "payment_method",
