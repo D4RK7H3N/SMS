@@ -225,8 +225,6 @@ export default function StudentsPage() {
     setSaving(true)
     setAddEditError(null)
     try {
-      await ensureSectionExists(addEditForm.section, addEditForm.current_grade_level)
-      await ensureTrackStrandExists(addEditForm.track_strand)
       const payload = { ...addEditForm }
       if (!payload.date_of_birth) payload.date_of_birth = null
       if (editingStudent) {

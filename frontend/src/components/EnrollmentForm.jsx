@@ -107,8 +107,6 @@ export default function EnrollmentForm({ initial = {}, onSaved, onCancel, title 
         setSaving(false)
         return
       }
-      await ensureSectionExists(form.section, form.current_grade_level)
-      await ensureTrackStrandExists(form.track_strand)
       const payload = { ...form }
       const created = await studentsAPI.create(payload)
       if (onSaved) onSaved(created)

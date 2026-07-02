@@ -60,6 +60,8 @@ export default function TracksPage() {
 
   const handleSave = async () => {
     if (saving) return
+    if (!addForm.code.trim()) { showToast('Track code is required', 'error'); return }
+    if (!addForm.name.trim()) { showToast('Track name is required', 'error'); return }
     setSaving(true)
     try {
       await academicAPI.createTrack(addForm)
@@ -68,7 +70,8 @@ export default function TracksPage() {
       showToast('Track created successfully')
     } catch (err) {
       console.error('Failed to add track', err)
-      showToast('Failed to add track', 'error')
+      const msg = err?.response?.data?.code?.[0] || err?.response?.data?.name?.[0] || 'Failed to add track'
+      showToast(msg, 'error')
     } finally {
       setSaving(false)
     }
