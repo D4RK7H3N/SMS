@@ -272,6 +272,11 @@ export default function CashierPage() {
         item_name: itemName,
         reference_number: paymentData.referenceNo?.trim() || '',
       }
+      if (!paymentPayload.reference_number) {
+        const now = new Date()
+        const ts = `${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}-${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}${String(now.getSeconds()).padStart(2,'0')}`
+        paymentPayload.reference_number = `PAY-${ts}`
+      }
 
       let payerDisplayName = ''
       let updatedBalance = null
@@ -283,7 +288,11 @@ export default function CashierPage() {
           showToast('Student not found. Please check the name or LRN.', 'error')
           return
         }
-        paymentPayload.student = student.id
+        if (paymentData.paymentTypeSelect === 'Tuition') {
+          paymentPayload.student_id = student.id
+        } else {
+          paymentPayload.student = student.id
+        }
         payerDisplayName = `${student.first_name} ${student.last_name}`
 
         if (paymentData.paymentTypeSelect === 'Tuition') {
