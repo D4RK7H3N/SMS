@@ -135,8 +135,7 @@ export default function EnrollPage() {
           amount_paid: 0,
           school_year: enrollForm.school_year,
           payment_date: new Date().toISOString().split('T')[0],
-          payment_method: 'cash',
-          status: 'pending'
+          payment_method: 'cash'
         })
       }
       showToast(`${selectedStudent.first_name} ${selectedStudent.last_name} enrolled successfully`)
@@ -163,13 +162,13 @@ export default function EnrollPage() {
     try {
       const studentPayload = {
         ...newStudentForm,
+        date_of_birth: newStudentForm.date_of_birth || null,
         current_grade_level: enrollForm.grade_level,
         section: enrollForm.section,
         track_strand: enrollForm.track_strand,
         course: enrollForm.course,
         enrollment_status: 'New',
-        status: 'Active',
-        tuition_fee: enrollForm.initial_tuition ? parseFloat(enrollForm.initial_tuition) : 0
+        status: 'Active'
       }
       const newStudent = await studentsAPI.create(studentPayload)
 
@@ -180,8 +179,7 @@ export default function EnrollPage() {
           amount_paid: 0,
           school_year: enrollForm.school_year,
           payment_date: new Date().toISOString().split('T')[0],
-          payment_method: 'cash',
-          status: 'pending'
+          payment_method: 'cash'
         })
       }
       showToast(`${newStudent.first_name} ${newStudent.last_name} enrolled successfully`)

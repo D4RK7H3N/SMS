@@ -290,13 +290,15 @@ export default function StudentsPage() {
     setSavingTuition(true)
     try {
       const payload = {
+        student_id: viewStudent.id,
         total_tuition: totalTuit,
         amount_paid: amountPaid,
         payment_date: editTuitionForm.payment_date,
         payment_method: editTuitionForm.payment_method.toLowerCase().replace(' ', '_'),
+        school_year: `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`,
         notes: editTuitionForm.notes
       }
-      await financeAPI.updateTuition(viewStudent.id, payload)
+      await financeAPI.createTuition(payload)
       showToast('Tuition updated successfully')
       setShowEditTuition(false)
       fetchData()
