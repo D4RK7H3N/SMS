@@ -1,6 +1,6 @@
 {
-  "build": {
-    "provider": "python",
+  "$schema": "https://schema.railpack.com",
+  "deploy": {
     "startCommand": "bash start.sh"
   }
 }
