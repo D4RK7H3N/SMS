@@ -86,7 +86,8 @@ class StudentGraduationSerializer(serializers.ModelSerializer):
             "id", "student", "graduation_event", "graduation_level",
             "total_fee", "amount_paid", "balance", "status",
             "enrolled_at", "created_at", "updated_at",
-            "student_name", "student_lrn", "payment_progress",
+                        "student_name",
+            "lrn", "payment_progress",
             "event_name", "event_date", "event_venue",
         ]
 
@@ -898,7 +899,7 @@ class TuitionPaymentSerializer(serializers.ModelSerializer):
     """Serializer for individual tuition payments"""
 
     student_name = serializers.SerializerMethodField()
-    student_lrn = serializers.CharField(source="student.lrn", read_only=True)
+    lrn = serializers.CharField(source="student.lrn", read_only=True)
     previous_balance = serializers.SerializerMethodField()
     remaining_balance = serializers.SerializerMethodField()
 
@@ -908,7 +909,7 @@ class TuitionPaymentSerializer(serializers.ModelSerializer):
             "id",
             "student",
             "student_name",
-            "student_lrn",
+            "lrn",
             "amount",
             "method",
             "gcash_number",
@@ -1188,7 +1189,9 @@ class PaymentSerializer(serializers.ModelSerializer):
 
     student_name = serializers.SerializerMethodField(read_only=True)
     payer_display_name = serializers.SerializerMethodField(read_only=True)
-    student_lrn = serializers.CharField(source="student.lrn", read_only=True, default="")
+    lrn = serializers.CharField(source="student.lrn", read_only=True, default="")
+    student_first_name = serializers.CharField(source="student.first_name", read_only=True, default="")
+    student_last_name = serializers.CharField(source="student.last_name", read_only=True, default="")
 
     item_name = serializers.CharField(write_only=True, required=False, allow_blank=True)
     description = serializers.CharField(write_only=True, required=False, allow_blank=True)
@@ -1200,7 +1203,9 @@ class PaymentSerializer(serializers.ModelSerializer):
             "sale",
             "student",
             "student_name",
-            "student_lrn",
+            "lrn",
+            "student_first_name",
+            "student_last_name",
             "payer_display_name",
             "amount",
             "payment_method",

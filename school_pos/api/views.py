@@ -244,7 +244,6 @@ class StudentViewSet(viewsets.ModelViewSet):
                 Q(first_name__icontains=search)
                 | Q(last_name__icontains=search)
                 | Q(lrn__icontains=search)
-                | Q(student_id__icontains=search)
             )
 
         return queryset
@@ -1420,9 +1419,11 @@ class SaleViewSet(viewsets.ModelViewSet):
 class TuitionPaymentViewSet(viewsets.ModelViewSet):
     """Tuition payment management - handles payments and updates student balance"""
 
-    queryset = TuitionPayment.objects.all().order_by("-date")
     serializer_class = TuitionPaymentSerializer
     permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return TuitionPayment.objects.all().select_related("student").order_by("-date")
 
     def _generate_reference_number(self):
         """Generate a unique reference number in format RCT-YYYYMMDD-####"""
@@ -3621,7 +3622,7 @@ class PaymentViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        queryset = Payment.objects.all().order_by("-created_at")
+        queryset = Payment.objects.all().select_related("student").order_by("-created_at")
         status_filter = self.request.query_params.get("status")
         search = self.request.query_params.get("search", "")
         payment_type = self.request.query_params.get("payment_type")
@@ -3638,6 +3639,7 @@ class PaymentViewSet(viewsets.ModelViewSet):
                 | Q(reference_number__icontains=search)
                 | Q(student__first_name__icontains=search)
                 | Q(student__last_name__icontains=search)
+                | Q(student__lrn__icontains=search)
             )
 
         return queryset
