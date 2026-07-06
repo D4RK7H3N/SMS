@@ -25,14 +25,15 @@ const Receipt = forwardRef(({ data, type = 'thermal' }, ref) => {
 
   if (type === 'official') {
     return (
-      <div className="hiddenprint">
+      <div className="min-h-screen bg-gray-100 p-8 flex items-center justify-center">
         <button
           onClick={handlePrint}
-          className="fixed bottom-6 right-6 bg-blue-600 hover:bg-blue-700 text-white px-4 py-3 rounded-full shadow-lg flex items-center gap-2 z-50"
+          className="fixed bottom-6 right-6 bg-blue-600 hover:bg-blue-700 text-white px-4 py-3 rounded-full shadow-lg flex items-center gap-2 z-50 no-print"
         >
           <Printer size={20} />
           Print Official Receipt
         </button>
+        <div className="print-area">
         <div ref={ref} className="official-receipt print-longbond">
           <div className="flex items-start justify-between mb-8">
             <div className="w-20 h-20 border-2 border-gray-400 rounded-full flex items-center justify-center">
@@ -112,19 +113,21 @@ const Receipt = forwardRef(({ data, type = 'thermal' }, ref) => {
             <p>Please present this receipt when claiming documents or for any transaction inquiries.</p>
           </div>
         </div>
+        </div>
       </div>
     )
   }
 
   return (
-    <div className="hiddenprint">
+    <div className="min-h-screen bg-gray-100 p-8 flex items-center justify-center">
       <button
         onClick={handlePrint}
-        className="fixed bottom-6 right-6 bg-blue-600 hover:bg-blue-700 text-white px-4 py-3 rounded-full shadow-lg flex items-center gap-2 z-50"
+        className="fixed bottom-6 right-6 bg-blue-600 hover:bg-blue-700 text-white px-4 py-3 rounded-full shadow-lg flex items-center gap-2 z-50 no-print"
       >
         <Printer size={20} />
         Print Receipt
       </button>
+      <div className="print-area">
       <div ref={ref} className="receipt-paper print-receipt">
         <div className="text-center" style={{ borderBottom: '1px dashed #000', paddingBottom: '4px', marginBottom: '4px' }}>
           <strong style={{ fontSize: '12px' }}>{schoolName}</strong>
@@ -205,6 +208,7 @@ const Receipt = forwardRef(({ data, type = 'thermal' }, ref) => {
           <p style={{ fontSize: '9px' }}>Thank you!</p>
           <p style={{ fontSize: '8px' }}>Please keep this receipt.</p>
         </div>
+      </div>
       </div>
     </div>
   )

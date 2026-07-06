@@ -169,7 +169,7 @@ export default function MainLayout({ children }) {
                 {user?.avatar ? (
                   <img src={user.avatar} alt="" className="w-full h-full object-cover" />
                 ) : (
-                  (user?.firstName?.[0] || user?.username || 'A')[0].toUpperCase()
+                  (user?.firstName?.[0] || user?.username?.[0] || 'A').toUpperCase()
                 )}
               </div>
             </div>

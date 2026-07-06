@@ -10,7 +10,7 @@ import { studentsAPI, academicAPI, financeAPI } from '../services/api'
 
 const ITEMS_PER_PAGE = 20
 
-const gradeLevels = ['Grade 11', 'Grade 12', 'College 1st Year', 'College 2nd Year']
+const gradeLevels = ['Grade 11', 'Grade 12', '1st Year Tesda Accredited', '2nd Year Tesda Accredited']
 const genderOptions = ['Male', 'Female']
 const paymentMethods = ['Cash', 'GCash', 'Bank Transfer']
 
@@ -287,17 +287,30 @@ export default function StudentsPage() {
     if (amountPaid < 0) { showToast('Amount paid cannot be negative', 'error'); return }
     setSavingTuition(true)
     try {
+      const schoolYear = `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`
       const payload = {
         student_id: viewStudent.id,
         total_tuition: totalTuit,
         amount_paid: amountPaid,
         payment_date: editTuitionForm.payment_date,
         payment_method: editTuitionForm.payment_method.toLowerCase().replace(' ', '_'),
-        school_year: `${new Date().getFullYear()}-${new Date().getFullYear() + 1}`,
+        school_year: schoolYear,
         notes: editTuitionForm.notes
       }
-      await financeAPI.createTuition(payload)
-      showToast('Tuition updated successfully')
+      let savedRecord = null
+      try {
+        const existing = await financeAPI.getTuitionByStudent(viewStudent.id)
+        const list = Array.isArray(existing) ? existing : (existing.results || [])
+        const sameYear = list.find(r => r.school_year === schoolYear)
+        if (sameYear && sameYear.id) {
+          savedRecord = await financeAPI.updateTuition(sameYear.id, payload)
+        } else {
+          savedRecord = await financeAPI.createTuition(payload)
+        }
+      } catch (lookupErr) {
+        savedRecord = await financeAPI.createTuition(payload)
+      }
+      showToast(savedRecord ? 'Tuition updated successfully' : 'Tuition saved')
       setShowEditTuition(false)
       fetchData()
       const updated = students.find(s => s.id === viewStudent.id) || viewStudent

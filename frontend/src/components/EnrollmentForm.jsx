@@ -99,6 +99,7 @@ export default function EnrollmentForm({ initial = {}, onSaved, onCancel, title 
   const isTransferee = form.enrollment_status === 'Transferee'
 
   const handleSave = async () => {
+    if (saving) return
     setSaving(true)
     setError(null)
     try {

@@ -43,9 +43,12 @@ export default function SettingsPage() {
   }
 
   useEffect(() => {
-    const savedNotifications = localStorage.getItem('notificationSettings')
-    if (savedNotifications) {
-      setNotifications(JSON.parse(savedNotifications))
+    try {
+      const savedNotifications = localStorage.getItem('notificationSettings')
+      if (savedNotifications) {
+        setNotifications(JSON.parse(savedNotifications))
+      }
+    } catch {
     }
     if (window.electronAPI?.getAppVersion) {
       window.electronAPI.getAppVersion().then(version => {

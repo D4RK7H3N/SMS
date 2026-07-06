@@ -228,9 +228,7 @@ export default function PaymentsPage() {
       </div>
 
       {showReceipt && selectedPayment && (
-        <div className="hiddenprint">
-          <ReceiptComponent ref={receiptRef} data={selectedPayment} type="official" />
-        </div>
+        <ReceiptComponent ref={receiptRef} data={selectedPayment} type="official" />
       )}
 
       {toast && (

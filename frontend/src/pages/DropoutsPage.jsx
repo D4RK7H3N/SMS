@@ -59,15 +59,20 @@ export default function DropoutsPage() {
   const fetchData = async () => {
     try {
       setLoading(true)
-      const [dropoutsData, studentsData] = await Promise.all([
-        studentsAPI.getAll().catch(() => []),
-        studentsAPI.getAll().catch(() => [])
-      ])
+      const allStudentsData = await studentsAPI.getAll().catch(() => [])
 
-      const allStudents = Array.isArray(studentsData) ? studentsData : studentsData.results || []
-      const droppedStudents = allStudents.filter(s =>
-        s.status === 'Drop-out' || s.status === 'dropped' || s.status === 'Dropout' || s.dropout_status === 'dropped'
-      ).map(s => ({
+      const allStudents = Array.isArray(allStudentsData) ? allStudentsData : allStudentsData.results || []
+      const matchedStatuses = ['Drop-out', 'dropped', 'Dropout', 'dropout', 'Dropped', 'Withdrawn']
+      const droppedStudents = allStudents.filter(s => {
+        const statusField = s.status || ''
+        const enrollmentField = s.enrollment_status || ''
+        const dropoutField = s.dropout_status || ''
+        return matchedStatuses.includes(statusField)
+          || matchedStatuses.includes(enrollmentField)
+          || dropoutField === 'confirmed'
+          || dropoutField === 'dropped'
+          || !!s.dropout_date
+      }).map(s => ({
         ...s,
         dropout_status: s.dropout_status || 'confirmed',
         dropout_reason: s.dropout_reason || s.reason || 'Other',

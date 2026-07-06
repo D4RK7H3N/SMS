@@ -2,12 +2,28 @@ import { useState, useEffect } from 'react'
 import PageHeader from '../components/PageHeader'
 import ActionButton from '../components/ActionButton'
 import { studentsAPI, academicAPI, financeAPI } from '../services/api'
-import { UserPlus, Search, CheckCircle, Clock, XCircle, Loader2, AlertCircle, Check, User, X, ChevronDown } from 'lucide-react'
+import { UserPlus, Search, CheckCircle, Clock, XCircle, Loader2, AlertCircle, Check, User, X, ChevronDown, Trash2, AlertTriangle } from 'lucide-react'
+
+const PENDING_KEY = 'pendingEnrollments'
 
 const gradeLevels = ['Grade 11', 'Grade 12', '1st Year Bundled', '2nd Year Bundled']
 const schoolYears = () => {
   const current = new Date().getFullYear()
   return [`${current}-${current + 1}`, `${current + 1}-${current + 2}`, `${current + 2}-${current + 3}`]
+}
+
+function readPending() {
+  try {
+    const raw = localStorage.getItem(PENDING_KEY)
+    const list = raw ? JSON.parse(raw) : []
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
+  }
+}
+
+function writePending(list) {
+  try { localStorage.setItem(PENDING_KEY, JSON.stringify(list)) } catch {}
 }
 
 export default function EnrollPage() {
@@ -38,11 +54,99 @@ export default function EnrollPage() {
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState(null)
 
+  const [pendingEnrollments, setPendingEnrollments] = useState(() => readPending())
+  const [confirmingPending, setConfirmingPending] = useState(false)
+  const [deletingPending, setDeletingPending] = useState(false)
+
   useEffect(() => { fetchReferenceData() }, [])
+
+  useEffect(() => {
+    writePending(pendingEnrollments)
+  }, [pendingEnrollments])
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type })
     setTimeout(() => setToast(null), 3500)
+  }
+
+  const stageEnrollment = (entry) => {
+    const id = `staged-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+    setPendingEnrollments(prev => [{ id, createdAt: new Date().toISOString(), ...entry }, ...prev])
+  }
+
+  const removePending = (id) => {
+    setPendingEnrollments(prev => prev.filter(p => p.id !== id))
+  }
+
+  const handleConfirmPending = async (entry) => {
+    if (confirmingPending) return
+    setConfirmingPending(true)
+    try {
+      if (entry.kind === 'new') {
+        const studentPayload = {
+          ...entry.student,
+          date_of_birth: entry.student.date_of_birth || null,
+          current_grade_level: entry.enrollment.grade_level,
+          section: entry.enrollment.section,
+          track_strand: entry.enrollment.track_strand,
+          course: entry.enrollment.course,
+          enrollment_status: 'New',
+          status: 'Active'
+        }
+        const newStudent = await studentsAPI.create(studentPayload)
+        if (entry.enrollment.initial_tuition && newStudent.id) {
+          await financeAPI.createTuition({
+            student_id: newStudent.id,
+            total_tuition: parseFloat(entry.enrollment.initial_tuition),
+            amount_paid: 0,
+            school_year: entry.enrollment.school_year,
+            payment_date: new Date().toISOString().split('T')[0],
+            payment_method: 'cash'
+          })
+        }
+        showToast(`${entry.student.first_name} ${entry.student.last_name} confirmed and enrolled`)
+      } else if (entry.kind === 'existing' && entry.studentId) {
+        await studentsAPI.patch(entry.studentId, {
+          current_grade_level: entry.enrollment.grade_level,
+          section: entry.enrollment.section,
+          track_strand: entry.enrollment.track_strand,
+          course: entry.enrollment.course,
+          enrollment_status: 'Active',
+          status: 'Active'
+        })
+        if (entry.enrollment.initial_tuition) {
+          await financeAPI.createTuition({
+            student_id: entry.studentId,
+            total_tuition: parseFloat(entry.enrollment.initial_tuition),
+            amount_paid: 0,
+            school_year: entry.enrollment.school_year,
+            payment_date: new Date().toISOString().split('T')[0],
+            payment_method: 'cash'
+          })
+        }
+        const name = entry.student?.first_name ? `${entry.student.first_name} ${entry.student.last_name || ''}` : 'Student'
+        showToast(`${name.trim()} confirmed and enrolled`)
+      }
+      removePending(entry.id)
+    } catch (err) {
+      console.error('Confirm pending error:', err)
+      const msg = err?.response?.data?.error || err?.response?.data?.detail || err?.response?.data?.lrn?.[0] || 'Failed to confirm enrollment'
+      showToast(Array.isArray(msg) ? msg[0] : msg, 'error')
+    } finally {
+      setConfirmingPending(false)
+    }
+  }
+
+  const handleDeletePending = (entry) => {
+    if (deletingPending) return
+    if (!window.confirm(`Discard staged enrollment for ${entry.student?.first_name || 'this student'}? This will NOT submit to the server.`)) return
+    setDeletingPending(true)
+    try {
+      removePending(entry.id)
+      showToast('Staged enrollment discarded')
+    } finally {
+      setDeletingPending(false)
+    }
   }
 
   const fetchReferenceData = async () => {
@@ -114,42 +218,29 @@ export default function EnrollPage() {
     })
   }
 
-  const handleEnrollExisting = async () => {
+  const handleEnrollExisting = () => {
     if (saving) return
     if (!enrollForm.grade_level) { setFormError('Grade level is required'); return }
+
+    stageEnrollment({
+      kind: 'existing',
+      studentId: selectedStudent.id,
+      student: {
+        first_name: selectedStudent.first_name,
+        last_name: selectedStudent.last_name,
+        lrn: selectedStudent.lrn,
+        current_grade_level: selectedStudent.current_grade_level || selectedStudent.grade || ''
+      },
+      enrollment: { ...enrollForm }
+    })
     setSaving(true)
-    setFormError(null)
-    try {
-      await studentsAPI.patch(selectedStudent.id, {
-        current_grade_level: enrollForm.grade_level,
-        section: enrollForm.section,
-        track_strand: enrollForm.track_strand,
-        course: enrollForm.course,
-        enrollment_status: 'Active',
-        status: 'Active'
-      })
-      if (enrollForm.initial_tuition) {
-        await financeAPI.createTuition({
-          student_id: selectedStudent.id,
-          total_tuition: parseFloat(enrollForm.initial_tuition),
-          amount_paid: 0,
-          school_year: enrollForm.school_year,
-          payment_date: new Date().toISOString().split('T')[0],
-          payment_method: 'cash'
-        })
-      }
-      showToast(`${selectedStudent.first_name} ${selectedStudent.last_name} enrolled successfully`)
-      setSelectedStudent(null)
-      setEnrollForm({ school_year: schoolYears()[0], grade_level: '', section: '', track_strand: '', course: '', initial_tuition: '' })
-    } catch (err) {
-      console.error('Enroll error:', err)
-      setFormError(err?.response?.data?.error || err?.response?.data?.detail || 'Failed to enroll student')
-    } finally {
-      setSaving(false)
-    }
+    setTimeout(() => setSaving(false), 0)
+    showToast(`${selectedStudent.first_name} ${selectedStudent.last_name} staged for review. Confirm below to finalize.`)
+    setSelectedStudent(null)
+    setEnrollForm({ school_year: schoolYears()[0], grade_level: '', section: '', track_strand: '', course: '', initial_tuition: '' })
   }
 
-  const handleEnrollNew = async () => {
+  const handleEnrollNew = () => {
     if (saving) return
     if (!newStudentForm.lrn.trim()) { setFormError('LRN is required'); return }
     if (newStudentForm.lrn.replace(/\D/g, '').length !== 12) { setFormError('LRN must be exactly 12 digits'); return }
@@ -157,42 +248,17 @@ export default function EnrollPage() {
     if (!newStudentForm.last_name.trim()) { setFormError('Last name is required'); return }
     if (!enrollForm.grade_level) { setFormError('Grade level is required'); return }
 
+    stageEnrollment({
+      kind: 'new',
+      student: { ...newStudentForm, date_of_birth: newStudentForm.date_of_birth || null },
+      enrollment: { ...enrollForm }
+    })
     setSaving(true)
-    setFormError(null)
-    try {
-      const studentPayload = {
-        ...newStudentForm,
-        date_of_birth: newStudentForm.date_of_birth || null,
-        current_grade_level: enrollForm.grade_level,
-        section: enrollForm.section,
-        track_strand: enrollForm.track_strand,
-        course: enrollForm.course,
-        enrollment_status: 'New',
-        status: 'Active'
-      }
-      const newStudent = await studentsAPI.create(studentPayload)
-
-      if (enrollForm.initial_tuition && newStudent.id) {
-        await financeAPI.createTuition({
-          student_id: newStudent.id,
-          total_tuition: parseFloat(enrollForm.initial_tuition),
-          amount_paid: 0,
-          school_year: enrollForm.school_year,
-          payment_date: new Date().toISOString().split('T')[0],
-          payment_method: 'cash'
-        })
-      }
-      showToast(`${newStudent.first_name} ${newStudent.last_name} enrolled successfully`)
-      setShowNewModal(false)
-      setNewStudentForm({ lrn: '', first_name: '', middle_name: '', last_name: '', gender: '', date_of_birth: '', address: '', contact_number: '', guardian_name: '', guardian_contact: '' })
-      setEnrollForm({ school_year: schoolYears()[0], grade_level: '', section: '', track_strand: '', course: '', initial_tuition: '' })
-    } catch (err) {
-      console.error('Create student error:', err)
-      const msg = err?.response?.data?.lrn?.[0] || err?.response?.data?.error || 'Failed to enroll student'
-      setFormError(Array.isArray(msg) ? msg[0] : msg)
-    } finally {
-      setSaving(false)
-    }
+    setTimeout(() => setSaving(false), 0)
+    showToast(`${newStudentForm.first_name} ${newStudentForm.last_name} staged for review. Confirm below to finalize.`)
+    setShowNewModal(false)
+    setNewStudentForm({ lrn: '', first_name: '', middle_name: '', last_name: '', gender: '', date_of_birth: '', address: '', contact_number: '', guardian_name: '', guardian_contact: '' })
+    setEnrollForm({ school_year: schoolYears()[0], grade_level: '', section: '', track_strand: '', course: '', initial_tuition: '' })
   }
 
   if (loading) {
@@ -507,11 +573,98 @@ export default function EnrollPage() {
         </div>
       )}
 
-          {!selectedStudent && (
+          {pendingEnrollments.length > 0 ? (
+            <div className="space-y-4">
+              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5">
+                <div className="flex items-center gap-2 mb-2">
+                  <Clock size={18} className="text-amber-600" />
+                  <h3 className="font-semibold text-amber-800">Pending Enrollments</h3>
+                  <span className="text-xs bg-amber-200 text-amber-800 px-2 py-0.5 rounded-full font-medium">{pendingEnrollments.length}</span>
+                </div>
+                <p className="text-sm text-amber-700">Review each staged enrollment below. Click <strong>Confirm</strong> to commit it to the server, or <strong>Delete</strong> to discard it.</p>
+              </div>
+              {pendingEnrollments.map((entry) => {
+                const name = entry.student?.first_name
+                  ? `${entry.student.first_name} ${entry.student.middle_name ? entry.student.middle_name + ' ' : ''}${entry.student.last_name || ''}`.trim()
+                  : 'New student'
+                return (
+                  <div key={entry.id} className="bg-white rounded-2xl border border-gray-100 p-5 shadow-sm">
+                    <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
+                      <div className="flex items-start gap-3 flex-1 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500 to-amber-600 flex items-center justify-center text-white font-bold text-sm shrink-0">
+                          {(entry.student?.first_name?.[0] || '?')}{(entry.student?.last_name?.[0] || '')}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-semibold text-gray-800">{name}</span>
+                            <span className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-medium">
+                              {entry.kind === 'new' ? 'New student' : 'Existing update'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-gray-400 mt-0.5">
+                            LRN: {entry.student?.lrn || 'N/A'}
+                            {entry.student?.current_grade_level ? ` · ${entry.student.current_grade_level}` : ''}
+                            {entry.student?.gender ? ` · ${entry.student.gender}` : ''}
+                          </p>
+                          <div className="mt-3 grid grid-cols-2 md:grid-cols-3 gap-2 text-xs">
+                            <div className="bg-gray-50 rounded-lg p-2">
+                              <p className="text-gray-500">School Year</p>
+                              <p className="font-semibold text-gray-800">{entry.enrollment.school_year}</p>
+                            </div>
+                            <div className="bg-gray-50 rounded-lg p-2">
+                              <p className="text-gray-500">Grade Level</p>
+                              <p className="font-semibold text-gray-800">{entry.enrollment.grade_level || '—'}</p>
+                            </div>
+                            <div className="bg-gray-50 rounded-lg p-2">
+                              <p className="text-gray-500">Section</p>
+                              <p className="font-semibold text-gray-800">{entry.enrollment.section || '—'}</p>
+                            </div>
+                            <div className="bg-gray-50 rounded-lg p-2">
+                              <p className="text-gray-500">Track / Strand</p>
+                              <p className="font-semibold text-gray-800">{entry.enrollment.track_strand || '—'}</p>
+                            </div>
+                            <div className="bg-gray-50 rounded-lg p-2">
+                              <p className="text-gray-500">Course</p>
+                              <p className="font-semibold text-gray-800">{entry.enrollment.course || '—'}</p>
+                            </div>
+                            <div className="bg-gray-50 rounded-lg p-2">
+                              <p className="text-gray-500">Initial Tuition</p>
+                              <p className="font-semibold text-gray-800">
+                                {entry.enrollment.initial_tuition ? `₱${parseFloat(entry.enrollment.initial_tuition).toLocaleString()}` : '—'}
+                              </p>
+                            </div>
+                          </div>
+                          <p className="text-[11px] text-gray-400 mt-2">Staged {new Date(entry.createdAt).toLocaleString()}</p>
+                        </div>
+                      </div>
+                      <div className="flex md:flex-col gap-2 md:min-w-[140px]">
+                        <button
+                          type="button"
+                          onClick={() => handleConfirmPending(entry)}
+                          disabled={confirmingPending}
+                          className="flex-1 md:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-green-600 hover:bg-green-700 rounded-xl transition-colors disabled:opacity-50"
+                        >
+                          <Check size={14} /> Confirm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePending(entry)}
+                          disabled={deletingPending}
+                          className="flex-1 md:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-xl transition-colors disabled:opacity-50"
+                        >
+                          <Trash2 size={14} /> Delete
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          ) : (
             <div className="bg-white rounded-2xl border border-gray-100 p-12 text-center">
               <UserPlus size={40} className="mx-auto text-gray-300 mb-4" />
-              <h3 className="text-lg font-semibold text-gray-700 mb-2">Ready to Enroll</h3>
-              <p className="text-sm text-gray-500 mb-6">Search for an existing student on the left, or start a new enrollment</p>
+              <h3 className="text-lg font-semibold text-gray-700 mb-2">Student Enrollment List</h3>
+              <p className="text-sm text-gray-500 mb-6">Search for an existing student on the left, or stage a new enrollment. Staged entries appear here for review before saving.</p>
               <ActionButton icon={UserPlus} onClick={handleStartNewStudent}>Enroll New Student</ActionButton>
             </div>
           )}

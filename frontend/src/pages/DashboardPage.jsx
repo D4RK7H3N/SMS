@@ -99,8 +99,12 @@ export default function DashboardPage() {
   }
 
   const fetchAll = async () => {
-    const today = new Date().toISOString().split('T')[0]
-    const currentMonth = today.substring(0, 7)
+    const now = new Date()
+    const yyyy = now.getFullYear()
+    const mm = String(now.getMonth() + 1).padStart(2, '0')
+    const dd = String(now.getDate()).padStart(2, '0')
+    const today = `${yyyy}-${mm}-${dd}`
+    const currentMonth = `${yyyy}-${mm}`
 
     cachedFetch('dashboard:students:stats', () => studentsAPI.getStats(), 60_000)
       .then(data => {
@@ -122,7 +126,8 @@ export default function DashboardPage() {
           .reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0)
         setStats(prev => ({ ...prev, todayIncome: todayTotal, monthlyIncome: monthTotal }))
 
-        const recent = list
+        const deduped = Array.from(new Map(list.map(p => [p.id, p])).values())
+        const recent = deduped
           .sort((a, b) => new Date(b.date || b.created_at || 0) - new Date(a.date || a.created_at || 0))
           .slice(0, 6)
           .map(p => ({
@@ -219,8 +224,8 @@ export default function DashboardPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50 text-xs sm:text-sm">
-                  {transactions.map((txn) => (
-                    <tr key={txn.id} className="hover:bg-gray-50 transition-colors">
+                  {transactions.map((txn, idx) => (
+                    <tr key={`${txn.id ?? 'row'}-${idx}`} className="hover:bg-gray-50 transition-colors">
                       <td className="px-5 py-3.5">
                         <div className="flex items-center gap-2.5">
                           <div className="w-7 h-7 bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg flex items-center justify-center text-white text-xs font-semibold shrink-0">

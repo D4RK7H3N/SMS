@@ -32,15 +32,18 @@ export default function PromotionPage() {
 
   const handlePromote = async (type) => {
     if (promoting) return
-    if (!window.confirm(`Promote all ${type === 'shs' ? 'SHS' : type === 'bundled' ? 'Bundled' : ''} students to the next year level?`)) return
+    const label = type === 'shs' ? 'SHS' : type === 'bundled' ? 'Bundled' : 'all eligible'
+    if (!window.confirm(`Promote all ${label} students to the next year level?`)) return
     setPromoting(true)
     setResult(null)
     try {
       const data = await studentsAPI.promoteStudents(type)
-      setResult(data)
-      showToast(data.message)
+      const normalized = { ...(data || {}), success: data?.success !== false, message: data?.message || `Promotion completed` }
+      setResult(normalized)
+      showToast(normalized.message)
       fetchPreview()
     } catch (err) {
+      setResult({ success: false, message: err.response?.data?.error || 'Promotion failed', promoted_count: 0, graduated_count: 0 })
       showToast(err.response?.data?.error || 'Promotion failed', 'error')
     } finally {
       setPromoting(false)
@@ -117,7 +120,7 @@ export default function PromotionPage() {
           {result.success ? <Check size={20} className="text-green-600 mt-0.5" /> : <AlertTriangle size={20} className="text-red-600 mt-0.5" />}
           <div>
             <p className={`text-sm font-medium ${result.success ? 'text-green-800' : 'text-red-800'}`}>{result.message}</p>
-            <p className="text-xs text-gray-500 mt-1">Promoted: {result.promoted_count} · Graduated: {result.graduated_count}</p>
+            <p className="text-xs text-gray-500 mt-1">Promoted: {result.promoted_count || 0} · Graduated: {result.graduated_count || 0}</p>
           </div>
         </div>
       )}

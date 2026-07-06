@@ -98,9 +98,17 @@ export function AuthProvider({ children }) {
   }
 
   const logout = async () => {
-    const token = localStorage.getItem('authToken')
+    try {
+      localStorage.removeItem('authToken')
+      localStorage.removeItem('user')
+      setUser(null)
+      setIsAuthenticated(false)
+    } catch (error) {
+      console.error('Logout local cleanup failed:', error)
+    }
 
     try {
+      const token = localStorage.getItem('authToken')
       if (token) {
         await authAPI.logout()
       }
@@ -108,10 +116,6 @@ export function AuthProvider({ children }) {
       console.error('Logout API call failed:', error)
     }
 
-    localStorage.removeItem('authToken')
-    localStorage.removeItem('user')
-    setUser(null)
-    setIsAuthenticated(false)
     const isFile = window.location.protocol === 'file:'
     window.location.href = isFile
       ? window.location.pathname + '#/login'

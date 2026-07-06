@@ -254,19 +254,69 @@ class StudentViewSet(viewsets.ModelViewSet):
         return StudentSerializer
 
     def perform_update(self, serializer):
-        """Override update to handle tuition fees upon promotion"""
+        """Override update to keep current_grade_level in sync with shs_grade/college_year and tracking graduation status"""
         instance = serializer.instance
 
-        # Capture old state
         old_shs_grade = instance.shs_grade
         old_college_year = instance.college_year
+        old_enrollment_status = getattr(instance, 'enrollment_status', None)
 
-        # Save updates
         student = serializer.save()
 
-        # Check for promotion and update tuition automatically
+        new_shs_grade = student.shs_grade
+        new_college_year = student.college_year
+        new_enrollment_status = getattr(student, 'enrollment_status', None)
+
         try:
-            # Grade 11 -> 12
+            if student.level_type == "SHS":
+                if new_shs_grade == "12":
+                    student.current_grade_level = "Grade 12"
+                elif new_shs_grade == "11":
+                    student.current_grade_level = "Grade 11"
+                else:
+                    student.current_grade_level = f"Grade {new_shs_grade}"
+
+                if old_enrollment_status != "Graduated" and new_enrollment_status == "Graduated":
+                    pass
+            elif student.level_type in ("BUN", "COL"):
+                if new_college_year == "1":
+                    student.current_grade_level = "1st Year Tesda Accredited" if student.level_type == "BUN" else "College 1st Year"
+                elif new_college_year == "2":
+                    student.current_grade_level = "2nd Year Tesda Accredited" if student.level_type == "BUN" else "College 2nd Year"
+                elif new_college_year in ("3", "4"):
+                    ordinal = "3rd" if new_college_year == "3" else "4th"
+                    student.current_grade_level = f"College {ordinal} Year"
+
+            if (student.level_type == "SHS"
+                and old_shs_grade != new_shs_grade
+                and new_shs_grade in ("11", "12")
+            ) or (student.level_type in ("BUN", "COL")
+                  and old_college_year != new_college_year
+                  and new_college_year in ("1", "2", "3", "4")
+            ):
+                old_level = f"Grade {old_shs_grade}" if student.level_type == "SHS" else (
+                    "1st Year Tesda Accredited" if old_college_year == "1" else
+                    "2nd Year Tesda Accredited" if old_college_year == "2" else
+                    "College 3rd Year" if old_college_year == "3" else
+                    "College 4th Year" if old_college_year == "4" else None
+                )
+
+            custom = student.custom_tuition_fee or 0
+            if custom > 0:
+                total_paid = sum(
+                    float(p.amount or 0)
+                    for p in student.tuition_payments.all()
+                )
+                new_balance = float(custom) - total_paid
+                if new_balance < 0:
+                    new_balance = 0
+                student.tuition_balance = new_balance
+
+            student.save()
+        except Exception as e:
+            print(f"Error syncing current_grade_level/tuition_balance during update: {e}")
+
+        try:
             if student.level_type == "SHS":
                 if old_shs_grade == "11" and student.shs_grade == "12":
                     current_balance = (
@@ -274,27 +324,21 @@ class StudentViewSet(viewsets.ModelViewSet):
                         if student.tuition_balance
                         else Decimal("0")
                     )
-
-                    # Only add tuition if student was a payee in Grade 11 (had any balance)
-                    # OR if they have paid something (total_paid > 0)
-                    # Non-payee students (balance = 0 and no payments) remain non-payee
                     was_payee = current_balance > 0 or (
                         hasattr(student, "tuition_fee")
                         and student.tuition_fee
                         and student.tuition_fee > 0
                     )
-
                     if was_payee:
                         additional = Decimal("11000")
                         student.tuition_balance = current_balance + additional
                         student.enrollment_status = "Continuing"
+                        if not student.custom_tuition_fee:
+                            student.custom_tuition_fee = additional
                         student.save()
                     else:
-                        # Non-payee remains non-payee, just update status
                         student.enrollment_status = "Continuing"
                         student.save()
-
-            # Bundled Year 1 -> 2
             elif student.level_type == "BUN":
                 if old_college_year == "1" and student.college_year == "2":
                     current_balance = (
@@ -302,25 +346,26 @@ class StudentViewSet(viewsets.ModelViewSet):
                         if student.tuition_balance
                         else Decimal("0")
                     )
-
-                    # Only add tuition if student was a payee in Year 1
                     was_payee = current_balance > 0 or (
                         hasattr(student, "tuition_fee")
                         and student.tuition_fee
                         and student.tuition_fee > 0
                     )
-
                     if was_payee:
                         additional = Decimal("16000")
                         student.tuition_balance = current_balance + additional
                         student.enrollment_status = "Continuing"
+                        if not student.custom_tuition_fee:
+                            student.custom_tuition_fee = additional
                         student.save()
                     else:
-                        # Non-payee remains non-payee, just update status
                         student.enrollment_status = "Continuing"
                         student.save()
+            elif student.level_type == "COL":
+                if old_college_year != student.college_year and student.college_year in ("2", "3", "4"):
+                    student.enrollment_status = "Continuing"
+                    student.save()
         except Exception as e:
-            # Log error but don't fail the update request
             print(f"Error auto-updating tuition during promotion: {e}")
 
     @action(detail=True, methods=["post"])
@@ -636,7 +681,7 @@ class StudentViewSet(viewsets.ModelViewSet):
 
                 for student in year_1_students:
                     student.college_year = "2"
-                    student.current_grade_level = "Bundled Year 2"
+                    student.current_grade_level = "2nd Year Tesda Accredited"
                     student.enrollment_status = "Continuing"
 
                     # Add Year 2 tuition (16,000 for Continuing Bundled)
@@ -648,10 +693,12 @@ class StudentViewSet(viewsets.ModelViewSet):
                         )
                         additional_tuition = Decimal("16000")
                         student.tuition_balance = current_balance + additional_tuition
+                        if not student.custom_tuition_fee or float(student.custom_tuition_fee) < float(additional_tuition):
+                            student.custom_tuition_fee = additional_tuition
                     except Exception as e:
-                        # Fallback
                         print(f"Error updating tuition for {student.lrn}: {e}")
                         student.tuition_balance = 16000
+                        student.custom_tuition_fee = 16000
 
                     student.save()
                     promoted_count += 1
@@ -663,6 +710,7 @@ class StudentViewSet(viewsets.ModelViewSet):
 
                 for student in year_2_students:
                     student.enrollment_status = "Graduated"
+                    student.current_grade_level = "Graduated"
                     student.save()
                     graduated_count += 1
 
@@ -1691,6 +1739,48 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
                 },
                 status=status.HTTP_201_CREATED,
             )
+
+    def update(self, request, *args, **kwargs):
+        """Custom update — sync student.custom_tuition_fee and tuition_balance if total_tuition/amount_paid are passed"""
+        from django.db import transaction
+
+        partial = kwargs.pop('partial', False)
+        instance = self.get_object()
+
+        total_tuition = request.data.get("total_tuition")
+        amount_paid = request.data.get("amount_paid")
+        student_id_override = request.data.get("student_id") or instance.student_id
+
+        with transaction.atomic():
+            try:
+                student = Student.objects.select_for_update().get(id=student_id_override)
+                from decimal import Decimal
+                if total_tuition is not None:
+                    try:
+                        total_d = Decimal(str(total_tuition))
+                        student.custom_tuition_fee = total_d
+                        if amount_paid is not None:
+                            try:
+                                paid_d = Decimal(str(amount_paid))
+                                student.tuition_balance = total_d - paid_d
+                                if student.tuition_balance < 0:
+                                    student.tuition_balance = Decimal("0")
+                            except Exception:
+                                pass
+                        student.save()
+                    except Exception:
+                        pass
+            except Student.DoesNotExist:
+                pass
+
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        return Response(serializer.data)
+
+    def partial_update(self, request, *args, **kwargs):
+        kwargs['partial'] = True
+        return self.update(request, *args, **kwargs)
 
     @action(detail=False, methods=["get"])
     def by_student(self, request):

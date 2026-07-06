@@ -28,8 +28,13 @@ export default function CashierPage() {
   const [processing, setProcessing] = useState(false)
   const [toast, setToast] = useState(null)
   const [receiptCounter, setReceiptCounter] = useState(() => {
-    const saved = localStorage.getItem('cashierReceiptCounter')
-    return saved ? parseInt(saved) : 1
+    try {
+      const saved = localStorage.getItem('cashierReceiptCounter')
+      const n = parseInt(saved, 10)
+      return !isNaN(n) && n > 0 ? n : 1
+    } catch {
+      return 1
+    }
   })
 
   const generateReceiptNo = () => {
@@ -52,9 +57,10 @@ export default function CashierPage() {
     amount: '',
     paymentMethod: 'cash',
     referenceNo: '',
-    cashTendered: '',
   })
   const [showConfirm, setShowConfirm] = useState(false)
+  const [confirmCashTendered, setConfirmCashTendered] = useState('')
+  const [confirmPaymentAmount, setConfirmPaymentAmount] = useState('')
   const [studentResults, setStudentResults] = useState([])
   const [showStudentDropdown, setShowStudentDropdown] = useState(false)
   const [searchingStudent, setSearchingStudent] = useState(false)
@@ -68,12 +74,6 @@ export default function CashierPage() {
   useEffect(() => {
     filterTransactions()
   }, [search, transactions])
-
-  useEffect(() => {
-    if (paymentData.paymentMethod !== 'cash') {
-      setPaymentData(prev => ({ ...prev, cashTendered: '' }))
-    }
-  }, [paymentData.paymentMethod])
 
   useEffect(() => {
     if (!paymentData.studentSearch.trim() || paymentType !== 'student') {
@@ -208,11 +208,12 @@ export default function CashierPage() {
   }
 
   const amountDue = parseFloat(paymentData.amount) || 0
-  const cashTendered = parseFloat(paymentData.cashTendered) || 0
-  const changeAmount = cashTendered - amountDue
   const isCashPayment = paymentData.paymentMethod === 'cash'
-  const cashInsufficient = isCashPayment && cashTendered > 0 && cashTendered < amountDue
-  const cashExact = isCashPayment && cashTendered > 0 && cashTendered === amountDue
+  const actualPaymentAmount = confirmPaymentAmount ? parseFloat(confirmPaymentAmount) : amountDue
+  const dialogCashTendered = parseFloat(confirmCashTendered) || 0
+  const changeAmount = dialogCashTendered - actualPaymentAmount
+  const cashInsufficient = isCashPayment && dialogCashTendered > 0 && dialogCashTendered < actualPaymentAmount
+  const cashExact = isCashPayment && dialogCashTendered > 0 && dialogCashTendered === actualPaymentAmount
 
   const handleProcessPayment = async () => {
     if (paymentType === 'student') {
@@ -242,27 +243,22 @@ export default function CashierPage() {
       return
     }
 
-    if (isCashPayment) {
-      if (!paymentData.cashTendered || cashTendered <= 0) {
-        showToast('Enter the cash tendered amount.', 'error')
-        return
-      }
-      if (cashTendered < amount) {
-        showToast('Cash tendered cannot be less than the amount due.', 'error')
-        return
-      }
-    }
-
+    setConfirmPaymentAmount(paymentData.amount)
+    setConfirmCashTendered('')
     setShowConfirm(true)
   }
 
   const handleSubmitPayment = async () => {
     if (processing) return
+    if (isCashPayment && dialogCashTendered > 0 && dialogCashTendered < actualPaymentAmount) {
+      showToast('Cash tendered cannot be less than the amount due.', 'error')
+      return
+    }
     setShowConfirm(false)
     setProcessing(true)
     try {
       const itemName = paymentData.itemName.trim()
-      const amount = parseFloat(paymentData.amount)
+      const amount = actualPaymentAmount
       const mappedMethod = methodMap[paymentData.paymentMethod] || 'Cash'
 
       let paymentPayload = {
@@ -281,6 +277,7 @@ export default function CashierPage() {
       let payerDisplayName = ''
       let updatedBalance = null
       let newTotalPaid = null
+      let tuitionAlreadyRecorded = false
 
       if (paymentType === 'student') {
         const student = selectedStudent || await findStudent(paymentData.studentSearch)
@@ -313,13 +310,14 @@ export default function CashierPage() {
                 payment_method: mappedMethod,
                 notes: `Payment updated via cashier. Previous balance adjusted.`
               })
+              tuitionAlreadyRecorded = true
             } else {
               const totalTuit = parseFloat(student.tuition_fee || 0)
               newTotalPaid = amount
               updatedBalance = totalTuit - amount
               if (updatedBalance < 0) updatedBalance = 0
 
-              const newTuition = await financeAPI.createTuition({
+              await financeAPI.createTuition({
                 student_id: student.id,
                 total_tuition: totalTuit,
                 amount_paid: amount,
@@ -328,12 +326,7 @@ export default function CashierPage() {
                 payment_method: mappedMethod,
                 status: updatedBalance <= 0 ? 'paid' : 'partial'
               })
-              if (newTuition.id) {
-                await financeAPI.updateTuition(newTuition.id, {
-                  amount_paid: amount,
-                  total_tuition: totalTuit
-                })
-              }
+              tuitionAlreadyRecorded = true
             }
           } catch (tuitionError) {
             console.error('Tuition auto-deduction error:', tuitionError)
@@ -348,7 +341,9 @@ export default function CashierPage() {
 
       let payment
 
-      if (paymentType === 'student' && paymentData.paymentTypeSelect === 'Tuition') {
+      if (tuitionAlreadyRecorded) {
+        payment = { ...paymentPayload, id: Date.now(), created_at: new Date().toISOString(), status: 'completed' }
+      } else if (paymentType === 'student' && paymentData.paymentTypeSelect === 'Tuition') {
         payment = await financeAPI.createTuition(paymentPayload)
       } else {
         payment = await financeAPI.createPayment(paymentPayload)
@@ -366,8 +361,8 @@ export default function CashierPage() {
         total: amount,
         created_at: payment.created_at || new Date().toISOString(),
         isWalkIn: paymentType === 'walkin',
-        cashTendered: isCashPayment ? cashTendered : undefined,
-        changeAmount: isCashPayment && !cashInsufficient && !cashExact ? changeAmount : undefined,
+        cashTendered: isCashPayment && dialogCashTendered > 0 ? dialogCashTendered : undefined,
+        changeAmount: isCashPayment && dialogCashTendered > 0 && dialogCashTendered > amount ? changeAmount : undefined,
         ...(updatedBalance !== null && { remainingBalance: updatedBalance }),
         ...(newTotalPaid !== null && { newTotalPaid }),
       }
@@ -375,7 +370,7 @@ export default function CashierPage() {
       setTransactions((prev) => [receiptPayload, ...prev])
       setSelectedTransaction(receiptPayload)
       setShowReceipt(true)
-      setPaymentData({ studentSearch: '', payerName: '', payerContact: '', paymentTypeSelect: 'Tuition', itemName: '', amount: '', paymentMethod: 'cash', referenceNo: '', cashTendered: '' })
+      setPaymentData({ studentSearch: '', payerName: '', payerContact: '', paymentTypeSelect: 'Tuition', itemName: '', amount: '', paymentMethod: 'cash', referenceNo: '' })
       showToast('Payment saved successfully')
     } catch (err) {
       showToast(
@@ -396,10 +391,6 @@ export default function CashierPage() {
     const next = receiptCounter + 1
     setReceiptCounter(next)
     localStorage.setItem('cashierReceiptCounter', String(next))
-  }
-
-  const handleQuickCashAmount = (val) => {
-    setPaymentData(prev => ({ ...prev, cashTendered: String(val) }))
   }
 
   const paymentMethods = [
@@ -616,63 +607,6 @@ export default function CashierPage() {
                 </div>
               </div>
 
-              {isCashPayment && (
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1.5">
-                      Cash Tendered <span className="text-red-500">*</span>
-                    </label>
-                    <div className="relative">
-                      <PesoSign size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                      <input
-                        type="number"
-                        placeholder="0.00"
-                        value={paymentData.cashTendered}
-                        onChange={(e) => setPaymentData({ ...paymentData, cashTendered: e.target.value })}
-                        className="w-full pl-8 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm text-gray-900 bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none transition-colors text-base font-semibold"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <p className="text-xs text-gray-500 mb-2">Quick amounts</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {cashQuickAmounts.map((val) => (
-                        <button
-                          key={val}
-                          type="button"
-                          onClick={() => handleQuickCashAmount(val)}
-                          className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 transition-colors"
-                        >
-                          ₱{val.toLocaleString()}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {paymentData.cashTendered && (
-                    <div className="mt-1">
-                      {cashExact ? (
-                        <p className="text-sm font-medium text-gray-500 flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full bg-gray-400 inline-block" />
-                          Exact amount
-                        </p>
-                      ) : cashInsufficient ? (
-                        <p className="text-sm font-medium text-red-600 flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full bg-red-500 inline-block" />
-                          Insufficient amount — need ₱{(amountDue - cashTendered).toLocaleString('en-PH', { minimumFractionDigits: 2 })} more
-                        </p>
-                      ) : (
-                        <p className="text-sm font-bold text-green-600 flex items-center gap-1.5">
-                          <span className="w-2 h-2 rounded-full bg-green-500 inline-block" />
-                          Change: ₱{changeAmount.toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-
               <ActionButton className="w-full" icon={Receipt} onClick={handleProcessPayment} loading={processing}>
                 Process Payment
               </ActionButton>
@@ -885,30 +819,99 @@ export default function CashierPage() {
             <div className="w-14 h-14 bg-blue-100 rounded-2xl flex items-center justify-center mb-4 mx-auto">
               <Receipt size={24} className="text-blue-600" />
             </div>
-            <h2 className="text-lg font-semibold text-gray-900 text-center mb-2">Confirm Payment</h2>
-            <p className="text-sm text-gray-500 text-center mb-1">
-              You are recording a payment of
-            </p>
-            <p className="text-center text-2xl font-bold text-gray-900 mb-1">
-              ₱{parseFloat(paymentData.amount || 0).toLocaleString()}
-            </p>
-            <p className="text-center text-sm text-gray-500 mb-5">
-              for <strong>{paymentData.itemName}</strong>
-            </p>
-            {isCashPayment && selectedTransaction?.cashTendered && (
-              <div className="bg-gray-50 rounded-xl p-3 mb-4 text-sm space-y-1">
-                <div className="flex justify-between text-gray-600">
-                  <span>Cash Tendered:</span>
-                  <span className="font-medium">₱{paymentData.cashTendered ? parseFloat(paymentData.cashTendered).toLocaleString('en-PH', { minimumFractionDigits: 2 }) : '0.00'}</span>
-                </div>
-                {changeAmount > 0 && (
-                  <div className="flex justify-between text-green-600 font-semibold">
-                    <span>Change:</span>
-                    <span>₱{changeAmount.toLocaleString('en-PH', { minimumFractionDigits: 2 })}</span>
-                  </div>
-                )}
+            <h2 className="text-lg font-semibold text-gray-900 text-center mb-2">Payment Details</h2>
+
+            <div className="bg-gray-50 rounded-xl p-4 mb-4 space-y-3">
+              <div className="text-center">
+                <p className="text-xs text-gray-500">Item</p>
+                <p className="text-sm font-medium text-gray-900">{paymentData.itemName}</p>
               </div>
+              <div className="text-center">
+                <p className="text-xs text-gray-500">Method</p>
+                <p className="text-sm font-medium text-gray-900">{methodMap[paymentData.paymentMethod] || 'Cash'}</p>
+              </div>
+              <div>
+                <label className="block text-xs text-gray-500 mb-1 text-center">Amount to Pay</label>
+                <div className="relative">
+                  <PesoSign size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                  <input
+                    type="number"
+                    value={confirmPaymentAmount}
+                    onChange={(e) => setConfirmPaymentAmount(e.target.value)}
+                    className="w-full pl-8 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm text-gray-900 bg-white focus:ring-2 focus:ring-blue-500 outline-none transition-colors text-lg font-bold text-center"
+                  />
+                </div>
+                <div className="flex gap-2 mt-2 justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmPaymentAmount(paymentData.amount)}
+                    className="px-2.5 py-1 text-xs font-medium rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors"
+                  >
+                    Full: ₱{parseFloat(paymentData.amount || 0).toLocaleString()}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmPaymentAmount(String(Math.ceil(parseFloat(paymentData.amount || 0) / 2)))}
+                    className="px-2.5 py-1 text-xs font-medium rounded-lg border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 transition-colors"
+                  >
+                    Half
+                  </button>
+                </div>
+              </div>
+
+              {isCashPayment && (
+                <div>
+                  <label className="block text-xs text-gray-500 mb-1 text-center">Cash Tendered <span className="text-gray-400">(optional)</span></label>
+                  <div className="relative">
+                    <PesoSign size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                    <input
+                      type="number"
+                      placeholder="0.00"
+                      value={confirmCashTendered}
+                      onChange={(e) => setConfirmCashTendered(e.target.value)}
+                      className="w-full pl-8 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm text-gray-900 bg-white focus:ring-2 focus:ring-blue-500 outline-none transition-colors text-base font-semibold text-center"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 mt-2 justify-center">
+                    {cashQuickAmounts.map((val) => (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => setConfirmCashTendered(String(val))}
+                        className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 transition-colors"
+                      >
+                        ₱{val.toLocaleString()}
+                      </button>
+                    ))}
+                  </div>
+                  {dialogCashTendered > 0 && (
+                    <div className="mt-2 text-center">
+                      {cashExact ? (
+                        <p className="text-sm font-medium text-gray-500 flex items-center justify-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-gray-400 inline-block" />
+                          Exact amount
+                        </p>
+                      ) : cashInsufficient ? (
+                        <p className="text-sm font-medium text-red-600 flex items-center justify-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-red-500 inline-block" />
+                          Short by ₱{(actualPaymentAmount - dialogCashTendered).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                        </p>
+                      ) : (
+                        <p className="text-sm font-bold text-green-600 flex items-center justify-center gap-1.5">
+                          <span className="w-2 h-2 rounded-full bg-green-500 inline-block" />
+                          Change: ₱{changeAmount.toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {actualPaymentAmount <= 0 && (
+              <p className="text-sm text-red-600 text-center mb-3">Enter a valid amount to pay.</p>
             )}
+
             <div className="flex gap-3">
               <button
                 onClick={() => setShowConfirm(false)}
@@ -920,8 +923,9 @@ export default function CashierPage() {
                 variant="primary"
                 onClick={handleSubmitPayment}
                 loading={processing}
+                disabled={actualPaymentAmount <= 0}
               >
-                Confirm
+                Confirm Payment
               </ActionButton>
             </div>
           </div>
@@ -944,19 +948,19 @@ export default function CashierPage() {
         }
         .animate-slide-up { animation: slide-up 0.3s ease-out; }
         @media print {
-          @page { size: 13in 8.5in landscape; margin: 0.08in; padding: 0; }
+          @page { size: 80mm auto; margin: 4mm; }
           body * { visibility: hidden !important; }
           .print-receipt, .print-receipt *, .print-area, .print-area * { visibility: visible !important; }
           .print-area { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; }
           .print-receipt {
             position: absolute !important; left: 0 !important; top: 0 !important;
-            width: 2.5in !important; max-width: 2.5in !important;
-            margin: 0 !important; padding: 0.03in !important;
+            width: 80mm !important; max-width: 80mm !important;
+            margin: 0 !important; padding: 4mm !important;
             box-shadow: none !important; background: white !important;
-            font-size: 5px !important; line-height: 0.8 !important;
+            font-size: 11px !important; line-height: 1.3 !important;
+            color: #000 !important;
           }
-          .print-receipt div, .print-receipt p, .print-receipt span { font-size: 5px !important; margin: 0 !important; padding: 0 !important; }
-          .print-receipt strong { font-size: 5px !important; }
+          .print-receipt > * { font-size: 11px !important; }
         }
       `}</style>
     </div>

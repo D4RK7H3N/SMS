@@ -12,7 +12,7 @@ import {
 import PesoSign from '../components/PesoSign'
 
 const ITEMS_PER_PAGE = 20
-const gradeLevels = ['Grade 11', 'Grade 12', 'College 1st Year', 'College 2nd Year']
+const gradeLevels = ['Grade 11', 'Grade 12', '1st Year Tesda Accredited', '2nd Year Tesda Accredited']
 const paymentMethods = ['Cash', 'GCash', 'Bank Transfer']
 const statusFilters = [
   { value: 'all', label: 'All Status' },
@@ -26,7 +26,7 @@ const schoolYears = () => {
 }
 
 export default function TuitionPage() {
-  const { schoolConfig } = useSchoolConfig()
+  const { config: schoolConfig } = useSchoolConfig()
   const [loading, setLoading] = useState(true)
   const [tuitionRecords, setTuitionRecords] = useState([])
   const [filteredTuition, setFilteredTuition] = useState([])
@@ -56,6 +56,7 @@ export default function TuitionPage() {
     payment_method: 'Cash', notes: ''
   })
   const [formError, setFormError] = useState(null)
+  const [formWarning, setFormWarning] = useState(null)
   const [saving, setSaving] = useState(false)
 
   const [deleteConfirm, setDeleteConfirm] = useState(null)
@@ -222,18 +223,46 @@ export default function TuitionPage() {
     setStudentDropdownOpen(false)
   }
 
+  const checkForDuplicate = async () => {
+    if (!tuitionForm.student_id || !tuitionForm.total_tuition) return null
+    const amountPaid = parseFloat(tuitionForm.amount_paid) || 0
+    try {
+      const existing = await financeAPI.getTuitionByStudent(parseInt(tuitionForm.student_id))
+      const list = Array.isArray(existing) ? existing : (existing.results || [])
+      return list.find(r =>
+        r.school_year === tuitionForm.school_year &&
+        parseFloat(r.amount_paid || 0) === amountPaid &&
+        r.payment_date === tuitionForm.payment_date &&
+        !(editingRecord && r.id === editingRecord.id)
+      ) || null
+    } catch {
+      return null
+    }
+  }
+
   const validateForm = () => {
     if (!tuitionForm.student_id) { setFormError('Please select a student'); return false }
     if (!tuitionForm.total_tuition || parseFloat(tuitionForm.total_tuition) <= 0) { setFormError('Total tuition must be greater than 0'); return false }
-    const amountPaid = parseFloat(tuitionForm.amount_paid) || 0
-    if (amountPaid < 0) { setFormError('Amount paid cannot be negative'); return false }
-    if (amountPaid > parseFloat(tuitionForm.total_tuition)) { setFormError('Amount paid cannot exceed total tuition'); return false }
+    if (!tuitionForm.school_year) { setFormError('School year is required'); return false }
     return true
   }
 
   const handleSaveTuition = async () => {
     if (saving) return
     if (!validateForm()) return
+
+    const amountPaid = parseFloat(tuitionForm.amount_paid) || 0
+    if (amountPaid < 0) { setFormError('Amount paid cannot be negative'); return }
+    if (amountPaid > parseFloat(tuitionForm.total_tuition)) { setFormError('Amount paid cannot exceed total tuition'); return }
+
+    const duplicate = await checkForDuplicate()
+    if (duplicate) {
+      const proceed = window.confirm(
+        `A tuition record already exists for this student with the same amount (₱${amountPaid.toLocaleString()}) on the same date. Adding another will create a duplicate record. Continue anyway?`
+      )
+      if (!proceed) return
+    }
+
     setSaving(true)
     setFormError(null)
     try {
@@ -246,8 +275,27 @@ export default function TuitionPage() {
         payment_method: tuitionForm.payment_method.toLowerCase().replace(' ', '_'),
         notes: tuitionForm.notes
       }
-      const result = await financeAPI.createTuition(payload)
-      if (result.reference_number) {
+      let result
+      try {
+        const existing = await financeAPI.getTuitionByStudent(parseInt(tuitionForm.student_id))
+        const same = Array.isArray(existing)
+          ? existing.find(r => r.school_year === tuitionForm.school_year)
+          : (existing.results || []).find(r => r.school_year === tuitionForm.school_year)
+        if (editingRecord && editingRecord.id) {
+          result = await financeAPI.updateTuition(editingRecord.id, payload)
+        } else if (same && same.id) {
+          result = await financeAPI.updateTuition(same.id, payload)
+        } else {
+          result = await financeAPI.createTuition(payload)
+        }
+      } catch (lookupErr) {
+        if (editingRecord && editingRecord.id) {
+          result = await financeAPI.updateTuition(editingRecord.id, payload)
+        } else {
+          result = await financeAPI.createTuition(payload)
+        }
+      }
+      if (result?.reference_number) {
         setReceiptData({
           reference_number: result.reference_number,
           student_name: result.student_name,
@@ -289,6 +337,28 @@ export default function TuitionPage() {
     }
   }
 
+  const [deletingPaymentRow, setDeletingPaymentRow] = useState(false)
+  const handleDeletePaymentRow = async (payment) => {
+    if (deletingPaymentRow) return
+    if (!payment?.id) return
+    const proceed = window.confirm(
+      `Remove this payment (₱${(parseFloat(payment.amount) || 0).toLocaleString()} on ${payment.payment_date ? new Date(payment.payment_date).toLocaleDateString() : '-'})? This corrects the SOA total. Choose OK only if this entry was a mistake.`
+    )
+    if (!proceed) return
+    setDeletingPaymentRow(true)
+    try {
+      await financeAPI.deleteTuition(payment.id)
+      setSoaPayments(prev => prev.filter(p => p.id !== payment.id))
+      showToast('Payment record removed')
+      fetchData()
+    } catch (err) {
+      console.error('Delete payment error:', err)
+      showToast(err?.response?.data?.error || 'Failed to remove payment', 'error')
+    } finally {
+      setDeletingPaymentRow(false)
+    }
+  }
+
   const handleOpenSOA = async (record) => {
     try {
       const paymentsData = await financeAPI.getTuitionByStudent(record.student_id)
@@ -317,11 +387,18 @@ export default function TuitionPage() {
         total_tuition: soaRecord.total_tuition,
         amount_paid: soaRecord.total_tuition,
         payment_date: new Date().toISOString().split('T')[0],
-        payment_method: 'Cash',
+        payment_method: 'cash',
         notes: 'Balance settled - end of school year'
       }
-      const result = await financeAPI.createTuition(payload)
-      if (result.reference_number) {
+      let result
+      try {
+        result = soaRecord.id
+          ? await financeAPI.updateTuition(soaRecord.id, payload)
+          : await financeAPI.createTuition(payload)
+      } catch (settleErr) {
+        result = await financeAPI.createTuition(payload)
+      }
+      if (result?.reference_number) {
         setReceiptData({
           reference_number: result.reference_number,
           student_name: result.student_name,
@@ -337,6 +414,7 @@ export default function TuitionPage() {
         })
       }
       setShowSOAModal(false)
+      setReceiptData(null)
       setSoaRecord(null)
       showToast('Balance settled successfully')
       fetchData()
@@ -354,8 +432,8 @@ export default function TuitionPage() {
     let updateData = {}
     let targetLabel = ''
     if (grade === 'Grade 11') { updateData = { shs_grade: '12' }; targetLabel = 'Grade 12' }
-    else if (grade === 'College 1st Year') { updateData = { college_year: '2' }; targetLabel = 'College 2nd Year' }
-    else if (grade === 'Grade 12' || grade === 'College 2nd Year') {
+    else if (grade === '1st Year Tesda Accredited') { updateData = { college_year: '2' }; targetLabel = '2nd Year Tesda Accredited' }
+    else if (grade === 'Grade 12' || grade === '2nd Year Tesda Accredited') {
       if (!window.confirm(`This will mark ${soaRecord.studentName} as Graduated. Continue?`)) return
       updateData = { enrollment_status: 'Graduated' }; targetLabel = 'Graduated'
     } else {
@@ -832,6 +910,7 @@ export default function TuitionPage() {
                           <th className="pb-2 font-semibold">Method</th>
                           <th className="pb-2 font-semibold text-right">Amount</th>
                           <th className="pb-2 font-semibold text-right">Running Balance</th>
+                          <th className="pb-2 font-semibold text-right">Action</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-gray-100">
@@ -845,6 +924,16 @@ export default function TuitionPage() {
                               <td className="py-2.5 text-right text-green-600 font-medium">₱{(parseFloat(p.amount) || 0).toLocaleString()}</td>
                               <td className={`py-2.5 text-right font-medium ${runningBal > 0 ? 'text-red-600' : 'text-green-600'}`}>
                                 ₱{Math.max(0, runningBal).toLocaleString()}
+                              </td>
+                              <td className="py-2.5 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeletePaymentRow(p)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                  title="Delete this payment record (use only to fix a mistaken entry)"
+                                >
+                                  <Trash2 size={12} /> Remove
+                                </button>
                               </td>
                             </tr>
                           )
@@ -886,9 +975,9 @@ export default function TuitionPage() {
                     Settle Balance
                   </ActionButton>
                 )}
-                {['Grade 11', 'Grade 12', 'College 1st Year', 'College 2nd Year'].includes(soaRecord.grade) && (
+                {['Grade 11', 'Grade 12', '1st Year Tesda Accredited', '2nd Year Tesda Accredited'].includes(soaRecord.grade) && (
                   <ActionButton onClick={handlePromoteStudent} loading={promoting} variant="secondary" icon={ArrowRight} size="sm">
-                    {soaRecord.grade === 'Grade 12' || soaRecord.grade === 'College 2nd Year' ? 'Mark Graduated' : 'Promote & Update Tuition'}
+                    {soaRecord.grade === 'Grade 12' || soaRecord.grade === '2nd Year Tesda Accredited' ? 'Mark Graduated' : 'Promote & Update Tuition'}
                   </ActionButton>
                 )}
               </div>
@@ -1035,11 +1124,11 @@ export default function TuitionPage() {
         .animate-slide-up { animation: slide-up 0.3s ease-out; }
 
         @media print {
-          body * { visibility: hidden; }
-          .soa-content, .soa-content * { visibility: visible; }
-          .soa-content { position: absolute; left: 0; top: 0; width: 100%; padding: 20px !important; }
-          .receipt-content, .receipt-content * { visibility: visible; }
-          .receipt-content { position: fixed; left: 0; top: 0; width: 100%; padding: 20px !important; }
+          body * { visibility: hidden; overflow: visible !important; max-height: none !important; }
+          .soa-content, .soa-content *, .receipt-content, .receipt-content *, .print-area, .print-area * { visibility: visible; }
+          .soa-content { position: absolute; left: 0; top: 0; width: 100%; padding: 20px !important; overflow: visible !important; max-height: none !important; }
+          .receipt-content { position: absolute; left: 0; top: 0; width: 100%; padding: 20px !important; overflow: visible !important; max-height: none !important; }
+          .print-area { position: absolute; top: 0; left: 0; width: 100%; overflow: visible !important; }
           .no-print { display: none !important; }
           .soa-content table { page-break-inside: auto; }
           .soa-content tr { page-break-inside: avoid; }
