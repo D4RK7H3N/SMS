@@ -12,6 +12,7 @@ import {
 import PesoSign from '../components/PesoSign'
 
 const ITEMS_PER_PAGE = 20
+const MAX_TUITION_LIMIT = 100000
 const gradeLevels = ['Grade 11', 'Grade 12', '1st Year Tesda Accredited', '2nd Year Tesda Accredited']
 const paymentMethods = ['Cash', 'GCash', 'Bank Transfer']
 const statusFilters = [
@@ -62,7 +63,16 @@ export default function TuitionPage() {
   const [deleteConfirm, setDeleteConfirm] = useState(null)
   const [deleting, setDeleting] = useState(false)
   const [receiptData, setReceiptData] = useState(null)
+  const [showOfficialReceipt, setShowOfficialReceipt] = useState(false)
   const [promoting, setPromoting] = useState(false)
+  const [showSettleModal, setShowSettleModal] = useState(false)
+  const [settleForm, setSettleForm] = useState({
+    amount: '',
+    payment_method: 'Cash',
+    payment_date: new Date().toISOString().split('T')[0],
+    reference_no: '',
+    notes: ''
+  })
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type })
@@ -244,6 +254,8 @@ export default function TuitionPage() {
     if (!tuitionForm.student_id) { setFormError('Please select a student'); return false }
     if (!tuitionForm.total_tuition || parseFloat(tuitionForm.total_tuition) <= 0) { setFormError('Total tuition must be greater than 0'); return false }
     if (!tuitionForm.school_year) { setFormError('School year is required'); return false }
+    const totalVal = parseFloat(tuitionForm.total_tuition)
+    if (totalVal > MAX_TUITION_LIMIT) { setFormError(`Total tuition cannot exceed ₱${MAX_TUITION_LIMIT.toLocaleString()}. For higher amounts, contact admin.`); return false }
     return true
   }
 
@@ -309,6 +321,7 @@ export default function TuitionPage() {
           school_year: tuitionForm.school_year,
           notes: tuitionForm.notes
         })
+        setShowOfficialReceipt(true)
       }
       showToast(editingRecord ? 'Tuition record updated successfully' : 'Tuition record created successfully')
       handleCloseModal()
@@ -377,18 +390,50 @@ export default function TuitionPage() {
     window.print()
   }
 
+  const openSettleModal = () => {
+    if (!soaRecord) return
+    const remaining = parseFloat(soaRecord.balance) || 0
+    setSettleForm({
+      amount: remaining.toString(),
+      payment_method: 'Cash',
+      payment_date: new Date().toISOString().split('T')[0],
+      reference_no: '',
+      notes: 'Balance payment toward tuition'
+    })
+    setShowSettleModal(true)
+  }
+
+  const closeSettleModal = () => {
+    setShowSettleModal(false)
+  }
+
   const handleSettleBalance = async () => {
     if (!soaRecord || saving) return
+    const amount = parseFloat(settleForm.amount)
+    if (!amount || amount <= 0) {
+      showToast('Enter a valid payment amount', 'error')
+      return
+    }
+    if (amount > MAX_TUITION_LIMIT) {
+      showToast(`Payment cannot exceed ₱${MAX_TUITION_LIMIT.toLocaleString()}`, 'error')
+      return
+    }
+    const remaining = parseFloat(soaRecord.balance) || 0
+    if (amount > remaining) {
+      showToast(`Payment cannot exceed remaining balance (₱${remaining.toLocaleString()})`, 'error')
+      return
+    }
     setSaving(true)
     try {
       const payload = {
         student_id: parseInt(soaRecord.student_id),
         school_year: soaRecord.school_year,
         total_tuition: soaRecord.total_tuition,
-        amount_paid: soaRecord.total_tuition,
-        payment_date: new Date().toISOString().split('T')[0],
-        payment_method: 'cash',
-        notes: 'Balance settled - end of school year'
+        amount_paid: (parseFloat(soaRecord.amount_paid) || 0) + amount,
+        payment_date: settleForm.payment_date,
+        payment_method: settleForm.payment_method.toLowerCase().replace(' ', '_'),
+        reference_no: settleForm.reference_no || '',
+        notes: settleForm.notes || `Partial/full settle ₱${amount.toLocaleString()}`,
       }
       let result
       try {
@@ -404,23 +449,24 @@ export default function TuitionPage() {
           student_name: result.student_name,
           lrn: result.lrn,
           grade: result.grade,
-          amount: parseFloat(result.amount_paid || result.amount || 0),
+          amount: amount,
           total_tuition: parseFloat(result.total_tuition || 0),
           balance: parseFloat(result.remaining_balance || 0),
           payment_date: payload.payment_date,
-          payment_method: 'Cash',
+          payment_method: settleForm.payment_method,
           school_year: soaRecord.school_year,
-          notes: 'Balance settled - end of school year'
+          notes: settleForm.notes || `Payment of ₱${amount.toLocaleString()}`
         })
+        setShowOfficialReceipt(true)
       }
+      setShowSettleModal(false)
       setShowSOAModal(false)
-      setReceiptData(null)
       setSoaRecord(null)
-      showToast('Balance settled successfully')
+      showToast(`Payment of ₱${amount.toLocaleString()} recorded successfully`)
       fetchData()
     } catch (err) {
       console.error('Settle balance error:', err)
-      showToast('Failed to settle balance', 'error')
+      showToast(err?.response?.data?.error || err?.response?.data?.detail || 'Failed to settle balance', 'error')
     } finally {
       setSaving(false)
     }
@@ -698,6 +744,11 @@ export default function TuitionPage() {
                   <AlertTriangle size={16} /> {formError}
                 </div>
               )}
+              {formWarning && (
+                <div className="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-700 flex items-center gap-2">
+                  <AlertCircle size={16} /> {formWarning}
+                </div>
+              )}
 
               {!editingRecord && (
                 <div className="mb-4">
@@ -754,14 +805,23 @@ export default function TuitionPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-medium text-gray-500 mb-1">Total Tuition (₱) <span className="text-red-500">*</span></label>
-                    <input type="number" min="0" step="0.01" placeholder="0.00"
+                    <input type="number" min="0" max={MAX_TUITION_LIMIT} step="0.01" placeholder="0.00 (max ₱100,000)"
                       value={tuitionForm.total_tuition}
-                      onChange={(e) => setTuitionForm({ ...tuitionForm, total_tuition: e.target.value })}
+                      onChange={(e) => {
+                        const val = e.target.value
+                        if (val && parseFloat(val) > MAX_TUITION_LIMIT) {
+                          setFormWarning(`Tuition capped at ₱${MAX_TUITION_LIMIT.toLocaleString()}. For higher amounts, contact admin.`)
+                          setTuitionForm({ ...tuitionForm, total_tuition: String(MAX_TUITION_LIMIT) })
+                        } else {
+                          setFormWarning(null)
+                          setTuitionForm({ ...tuitionForm, total_tuition: val })
+                        }
+                      }}
                       className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900" />
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-gray-500 mb-1">Amount Paid (₱)</label>
-                    <input type="number" min="0" step="0.01" placeholder="0.00"
+                    <input type="number" min="0" max={MAX_TUITION_LIMIT} step="0.01" placeholder="0.00"
                       value={tuitionForm.amount_paid}
                       onChange={(e) => setTuitionForm({ ...tuitionForm, amount_paid: e.target.value })}
                       className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900" />
@@ -971,7 +1031,7 @@ export default function TuitionPage() {
             <div className="px-6 py-4 border-t border-gray-100 flex justify-between gap-3 no-print">
               <div className="flex gap-2 flex-wrap">
                 {soaRecord.balance > 0 && (
-                  <ActionButton onClick={handleSettleBalance} loading={saving} icon={Check} size="sm">
+                  <ActionButton onClick={openSettleModal} icon={Check} size="sm">
                     Settle Balance
                   </ActionButton>
                 )}
@@ -987,6 +1047,131 @@ export default function TuitionPage() {
                 </ActionButton>
                 <ActionButton variant="secondary" onClick={() => setShowSOAModal(false)}>Close</ActionButton>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showSettleModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={closeSettleModal} />
+          <div className="relative bg-white rounded-2xl shadow-2xl z-10 w-full max-w-md p-6 border border-gray-100">
+            <div className="w-14 h-14 bg-green-100 rounded-2xl flex items-center justify-center mb-4 mx-auto">
+              <Check size={24} className="text-green-600" />
+            </div>
+            <h2 className="text-lg font-semibold text-gray-900 text-center mb-2">Record Payment</h2>
+            <p className="text-sm text-gray-500 text-center mb-5">
+              {soaRecord?.studentName
+                ? <>How much did <strong>{soaRecord.studentName}</strong> pay?</>
+                : 'Enter the payment amount'}
+            </p>
+
+            <div className="bg-gray-50 rounded-xl p-3 mb-4 text-sm space-y-1">
+              <div className="flex justify-between text-gray-600">
+                <span>Total Tuition:</span>
+                <span className="font-medium">₱{parseFloat(soaRecord?.total_tuition || 0).toLocaleString()}</span>
+              </div>
+              <div className="flex justify-between text-gray-600">
+                <span>Already Paid:</span>
+                <span className="font-medium">₱{parseFloat(soaRecord?.amount_paid || 0).toLocaleString()}</span>
+              </div>
+              <div className="flex justify-between text-red-600 font-semibold">
+                <span>Remaining Balance:</span>
+                <span>₱{parseFloat(soaRecord?.balance || 0).toLocaleString()}</span>
+              </div>
+            </div>
+
+            <div className="space-y-3 mb-4">
+              <div>
+                <label className="block text-xs font-medium text-gray-500 mb-1">
+                  Amount Paid (₱) <span className="text-red-500">*</span>
+                </label>
+                <div className="relative">
+                  <PesoSign size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                  <input type="number" min="0" max={MAX_TUITION_LIMIT} step="0.01" placeholder="0.00"
+                    value={settleForm.amount}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      if (val && parseFloat(val) > MAX_TUITION_LIMIT) {
+                        setSettleForm(prev => ({ ...prev, amount: String(MAX_TUITION_LIMIT) }))
+                      } else {
+                        setSettleForm(prev => ({ ...prev, amount: val }))
+                      }
+                    }}
+                    onFocus={(e) => {
+                      if (settleForm.amount && parseFloat(settleForm.amount) === parseFloat(soaRecord?.balance || 0)) {
+                        e.target.select()
+                      }
+                    }}
+                    className="w-full pl-8 pr-4 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none text-lg font-semibold" />
+                </div>
+                <div className="flex gap-2 mt-2 justify-end">
+                  <button type="button"
+                    onClick={() => setSettleForm(prev => ({ ...prev, amount: prev.amount }))}
+                    className="px-2.5 py-1 text-xs font-medium rounded-lg border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors">
+                    Full: ₱{parseFloat(soaRecord?.balance || 0).toLocaleString()}
+                  </button>
+                  <button type="button"
+                    onClick={() => setSettleForm(prev => ({ ...prev, amount: String(Math.ceil(parseFloat(soaRecord?.balance || 0) / 2)) }))}
+                    className="px-2.5 py-1 text-xs font-medium rounded-lg border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 transition-colors">
+                    Half
+                  </button>
+                  <button type="button"
+                    onClick={() => setSettleForm(prev => ({ ...prev, amount: '1000' }))}
+                    className="px-2.5 py-1 text-xs font-medium rounded-lg border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 transition-colors">
+                    ₱1,000
+                  </button>
+                  <button type="button"
+                    onClick={() => setSettleForm(prev => ({ ...prev, amount: '500' }))}
+                    className="px-2.5 py-1 text-xs font-medium rounded-lg border border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 transition-colors">
+                    ₱500
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-gray-500 mb-1">Payment Method</label>
+                  <select value={settleForm.payment_method}
+                    onChange={(e) => setSettleForm(prev => ({ ...prev, payment_method: e.target.value }))}
+                    className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm text-gray-900 bg-gray-50">
+                    {paymentMethods.map(m => <option key={m} value={m}>{m}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-500 mb-1">Payment Date</label>
+                  <input type="date" value={settleForm.payment_date}
+                    onChange={(e) => setSettleForm(prev => ({ ...prev, payment_date: e.target.value }))}
+                    className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm text-gray-900 bg-gray-50" />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-500 mb-1">Reference Number <span className="text-gray-400">(optional)</span></label>
+                <input type="text" placeholder="e.g. GCASH-123456"
+                  value={settleForm.reference_no}
+                  onChange={(e) => setSettleForm(prev => ({ ...prev, reference_no: e.target.value }))}
+                  className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm text-gray-900 bg-gray-50" />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-500 mb-1">Notes <span className="text-gray-400">(optional)</span></label>
+                <input type="text" placeholder="Brief note about payment"
+                  value={settleForm.notes}
+                  onChange={(e) => setSettleForm(prev => ({ ...prev, notes: e.target.value }))}
+                  className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm text-gray-900 bg-gray-50" />
+              </div>
+            </div>
+
+            <div className="flex gap-3 mt-5">
+              <button onClick={closeSettleModal}
+                className="flex-1 px-4 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-xl transition-colors">
+                Cancel
+              </button>
+              <button onClick={handleSettleBalance} disabled={saving}
+                className="flex-1 px-4 py-2.5 text-sm font-medium text-white bg-green-600 hover:bg-green-700 rounded-xl transition-colors disabled:opacity-50 flex items-center justify-center gap-2">
+                {saving ? <Loader2 size={16} className="animate-spin" /> : <Check size={16} />} Record
+              </button>
             </div>
           </div>
         </div>
@@ -1017,9 +1202,9 @@ export default function TuitionPage() {
         </div>
       )}
 
-      {receiptData && (
+      {showOfficialReceipt && receiptData && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setReceiptData(null)} />
+          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => { setShowOfficialReceipt(false); setReceiptData(null) }} />
           <div className="relative bg-white rounded-2xl shadow-2xl z-10 w-full max-w-md max-h-[90vh] overflow-y-auto">
             <div className="sticky top-0 bg-white border-b border-gray-100 px-6 py-4 flex items-center justify-between rounded-t-2xl z-10 no-print">
               <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
@@ -1029,7 +1214,7 @@ export default function TuitionPage() {
                 <button onClick={() => window.print()} className="p-2 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-600 transition-colors" title="Print">
                   <Printer size={18} />
                 </button>
-                <button onClick={() => setReceiptData(null)} className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors">
+                <button onClick={() => { setShowOfficialReceipt(false); setReceiptData(null) }} className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors">
                   <X size={18} />
                 </button>
               </div>
@@ -1105,7 +1290,7 @@ export default function TuitionPage() {
               </div>
             </div>
             <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3 no-print">
-              <ActionButton variant="secondary" onClick={() => setReceiptData(null)}>Close</ActionButton>
+              <ActionButton variant="secondary" onClick={() => { setShowOfficialReceipt(false); setReceiptData(null) }}>Close</ActionButton>
               <ActionButton onClick={() => window.print()} icon={Printer}>Print Receipt</ActionButton>
             </div>
           </div>
