@@ -45,7 +45,7 @@ SUBNET = (
 
 ALLOWED_HOSTS = [
     SERVER_IP,  # Your server's IP address
-    'darkzhub.asia' 
+    'darkzhub.asia', 
     "localhost",  # For local testing
     "127.0.0.1",  # Loopback address
     ".ngrok-free.dev", # Allow ngrok subdomains for testing
