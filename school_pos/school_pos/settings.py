@@ -45,6 +45,7 @@ SUBNET = (
 
 ALLOWED_HOSTS = [
     SERVER_IP,  # Your server's IP address
+    'www.darkzhub.asia', 
     "localhost",  # For local testing
     "127.0.0.1",  # Loopback address
     ".ngrok-free.dev", # Allow ngrok subdomains for testing
@@ -304,6 +305,7 @@ CORS_ALLOWED_ORIGINS = [
     "https://*.up.railway.app",
     "https://sms-2-production.up.railway.app",
     "https://*.vercel.app",
+    "https://www.darkzhub.asia",
 ]
 
 # ============================================================================
@@ -334,7 +336,7 @@ CSRF_TRUSTED_ORIGINS = [
     "http://localhost:8000",
     "http://127.0.0.1",
     "http://127.0.0.1:8000",
-    'https://grafting-demote-cruelly.ngrok-free.dev',
+    'https://www.darkzhub.asia',
     "https://sms-2-production.up.railway.app",
     "https://*.vercel.app",
 ]
