@@ -1,12 +1,18 @@
 {
-  "buildCommand": "pip install -r requirements.txt && python manage.py collectstatic --noinput",
-  "functions": {
-    "vercel_app/index.py": {
-      "runtime": "python3.12",
-      "memory": 512
+  "builds": [
+    {
+      "src": "vercel_app/index.py",
+      "use": "@vercel/python",
+      "config": {
+        "maxLambdaSize": "50mb"
+      }
     }
-  },
+  ],
   "routes": [
+    {
+      "src": "/static/(.*)",
+      "dest": "/static/$1"
+    },
     {
       "src": "/(.*)",
       "dest": "vercel_app/index.py"
