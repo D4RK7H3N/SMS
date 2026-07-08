@@ -49,6 +49,7 @@ ALLOWED_HOSTS = [
     "127.0.0.1",  # Loopback address
     ".ngrok-free.dev", # Allow ngrok subdomains for testing
     ".railway.app",  # Railway deployment
+    ".vercel.app",  # Vercel deployment
 ]
 
 # ============================================================================
@@ -251,12 +252,17 @@ USE_I18N = True
 USE_TZ = True
 
 # Static files (CSS, JavaScript, Images)
+# Whitenoise serves static files; collectstatic runs at build time on Vercel.
 STATIC_URL = "/static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
 
-# Media files
+# Media files (user uploads)
+# WARNING: Vercel's filesystem is read-only at runtime — uploads saved to
+# MEDIA_ROOT will NOT persist across function invocations. For production on
+# Vercel, use S3 / R2 / Cloudinary instead. See:
+#   https://vercel.com/docs/storage
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
@@ -297,6 +303,7 @@ CORS_ALLOWED_ORIGINS = [
     "https://grafting-demote-cruelly.ngrok-free.dev",
     "https://*.up.railway.app",
     "https://sms-2-production.up.railway.app",
+    "https://*.vercel.app",
 ]
 
 # ============================================================================
@@ -329,6 +336,7 @@ CSRF_TRUSTED_ORIGINS = [
     "http://127.0.0.1:8000",
     'https://grafting-demote-cruelly.ngrok-free.dev',
     "https://sms-2-production.up.railway.app",
+    "https://*.vercel.app",
 ]
 
 # ============================================================================
@@ -344,6 +352,11 @@ X_FRAME_OPTIONS = "ALLOWALL"  # Allow framing (Electron uses embedded windows)
 # ============================================================================
 # LOGGING CONFIGURATION
 # ============================================================================
+# Vercel serverless environment check — Vercel sets VERCEL=1 automatically.
+# On Vercel the filesystem is read-only (except /tmp), so file-based logging
+# would crash. Fall back to console-only logging on Vercel.
+ON_VERCEL = os.getenv("VERCEL", "").lower() in ["1", "true"]
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
@@ -362,25 +375,30 @@ LOGGING = {
             "class": "logging.StreamHandler",
             "formatter": "simple",
         },
-        "file": {
-            "class": "logging.FileHandler",
-            "filename": BASE_DIR / "logs" / "django.log",
-            "formatter": "verbose",
-        },
     },
     "root": {
-        "handlers": ["console", "file"],
+        "handlers": ["console"],
         "level": "INFO",
     },
     "loggers": {
         "django": {
-            "handlers": ["console", "file"],
+            "handlers": ["console"],
             "level": "INFO",
             "propagate": False,
         },
     },
 }
 
-# Create logs directory if it doesn't exist
-LOGS_DIR = BASE_DIR / "logs"
-LOGS_DIR.mkdir(exist_ok=True)
+# File handler: only in non-Vercel environments (writable filesystem)
+if not ON_VERCEL:
+    LOGGING["handlers"]["file"] = {
+        "class": "logging.FileHandler",
+        "filename": BASE_DIR / "logs" / "django.log",
+        "formatter": "verbose",
+    }
+    LOGGING["root"]["handlers"].append("file")
+    LOGGING["loggers"]["django"]["handlers"].append("file")
+
+    # Create logs directory if it doesn't exist
+    LOGS_DIR = BASE_DIR / "logs"
+    LOGS_DIR.mkdir(exist_ok=True)
