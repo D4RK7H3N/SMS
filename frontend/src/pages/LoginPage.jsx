@@ -3,7 +3,22 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useSchoolConfig } from '../contexts/SchoolConfigContext'
 import { authAPI } from '../services/api'
+import { useNotification } from '../context/NotificationContext'
 import { LogIn, Eye, EyeOff, AlertCircle, GraduationCap } from 'lucide-react'
+
+const getErrorMessage = (errorMsg) => {
+  const normalized = errorMsg.toLowerCase()
+  if (normalized.includes('invalid') || normalized.includes('incorrect')) {
+    return 'The username or password you entered is incorrect. Please try again.'
+  }
+  if (normalized.includes('disabled') || normalized.includes('inactive')) {
+    return 'Your account has been disabled. Please contact your administrator.'
+  }
+  if (normalized.includes('not found') || normalized.includes('does not exist')) {
+    return 'No account found with this username. Please check your credentials.'
+  }
+  return errorMsg || 'Login failed. Please check your credentials and try again.'
+}
 
 export default function LoginPage() {
   const [username, setUsername] = useState('')
@@ -12,6 +27,7 @@ export default function LoginPage() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const { login } = useAuth()
+  const { notifyLogin, notifyLoginError } = useNotification()
   const { schoolName, schoolShortName, schoolLogo } = useSchoolConfig()
   const navigate = useNavigate()
 
@@ -20,53 +36,49 @@ export default function LoginPage() {
     setError('')
     setLoading(true)
 
-    try {
-      const data = await authAPI.login(username, password)
-      localStorage.setItem('authToken', data.token)
+    if (!username.trim()) {
+      setError('Please enter your username')
+      setLoading(false)
+      return
+    }
 
-      const userData = {
-        id: data.user?.id,
-        username: data.user?.username || username,
-        email: data.user?.email || `${username}@school.edu.ph`,
-        firstName: data.user?.first_name || '',
-        lastName: data.user?.last_name || '',
-        isStaff: data.user?.is_staff || false,
-        isSuperuser: data.user?.is_superuser || false,
-        avatar: data.user?.avatar || null,
-        hasSeenOnboarding: data.user?.has_seen_onboarding || false,
-      }
+    if (!password) {
+      setError('Please enter your password')
+      setLoading(false)
+      return
+    }
+
+    const result = await login(username, password)
+
+    if (result.success) {
+      const userName = result.user?.first_name || result.user?.username || username
 
       try {
         const profileData = await authAPI.getProfile()
-        userData.firstName = profileData.first_name || ''
-        userData.lastName = profileData.last_name || ''
-        userData.email = profileData.email || userData.email
-        userData.isSuperuser = profileData.is_superuser || userData.isSuperuser
-        userData.avatar = profileData.avatar || userData.avatar
-        userData.hasSeenOnboarding = profileData.has_seen_onboarding ?? userData.hasSeenOnboarding
+        const enriched = {
+          ...result.user,
+          firstName: profileData.first_name || result.user.firstName || '',
+          lastName: profileData.last_name || result.user.lastName || '',
+          email: profileData.email || result.user.email,
+          isSuperuser: profileData.is_superuser || result.user.isSuperuser,
+          avatar: profileData.avatar || result.user.avatar,
+          hasSeenOnboarding: profileData.has_seen_onboarding ?? result.user.hasSeenOnboarding,
+        }
+        localStorage.setItem('user', JSON.stringify(enriched))
       } catch (e) {
-        console.log('Profile fetch skipped')
+        // Profile fetch is optional
       }
 
-      const result = await login(userData)
-      if (result.success) {
-        if (!userData.avatar) {
-          navigate('/onboarding')
-        } else {
-          navigate('/')
-        }
-      } else {
-        setError(result.error || 'Invalid username or password')
-      }
-    } catch (err) {
-      setError(
-        err.response?.data?.error ||
-        err.response?.data?.detail ||
-        'Login failed. Please check your credentials and try again.'
-      )
-    } finally {
-      setLoading(false)
+      notifyLogin(userName)
+      navigate('/')
+    } else {
+      const errorMsg = getErrorMessage(result.error)
+      setError(errorMsg)
+      notifyLoginError(errorMsg)
+      setPassword('')
     }
+
+    setLoading(false)
   }
 
   return (

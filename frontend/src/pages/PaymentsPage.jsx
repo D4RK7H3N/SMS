@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { useReactToPrint } from 'react-to-print'
 import PageHeader from '../components/PageHeader'
 import ActionButton from '../components/ActionButton'
 import { Search, Download, CreditCard, Printer, Loader2, Check, X, AlertCircle, CheckCircle, Clock } from 'lucide-react'
@@ -15,7 +16,22 @@ export default function PaymentsPage() {
   const [showReceipt, setShowReceipt] = useState(false)
   const [selectedPayment, setSelectedPayment] = useState(null)
   const [toast, setToast] = useState(null)
+  const [triggerPrint, setTriggerPrint] = useState(false)
   const receiptRef = useRef(null)
+
+  const reactToPrintFn = useReactToPrint({
+    contentRef: receiptRef,
+    documentTitle: 'Official Receipt',
+    onBeforePrint: () => Promise.resolve(),
+    onAfterPrint: () => setShowReceipt(false),
+  })
+
+  useEffect(() => {
+    if (triggerPrint && showReceipt && selectedPayment && receiptRef.current) {
+      setTriggerPrint(false)
+      reactToPrintFn()
+    }
+  }, [triggerPrint, showReceipt, selectedPayment, receiptRef, reactToPrintFn])
 
   useEffect(() => {
     fetchPayments()
@@ -57,13 +73,11 @@ export default function PaymentsPage() {
     setFilteredPayments(filtered)
   }
 
-  const handlePrintReceipt = (payment) => {
+  const handlePrintReceipt = useCallback((payment) => {
     setSelectedPayment(payment)
     setShowReceipt(true)
-    setTimeout(() => {
-      window.print()
-    }, 300)
-  }
+    setTriggerPrint(true)
+  }, [])
 
   const handleExportCSV = () => {
     const headers = ['OR Number', 'Student', 'Type', 'Amount', 'Method', 'Status', 'Date']
@@ -246,13 +260,6 @@ export default function PaymentsPage() {
           to { opacity: 1; transform: translateY(0); }
         }
         .animate-slide-up { animation: slide-up 0.3s ease-out; }
-        @media print {
-          .no-print, .no-print * { display: none !important; }
-          .print-a4 { display: block !important; width: 190mm !important; margin: 0 auto !important; padding: 10mm 15mm !important; }
-          body * { visibility: hidden; }
-          .print-a4, .print-a4 * { visibility: visible; }
-          .print-a4 { position: absolute; left: 0; top: 0; }
-        }
       `}</style>
     </div>
   )

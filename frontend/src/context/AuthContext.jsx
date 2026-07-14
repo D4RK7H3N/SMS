@@ -11,110 +11,55 @@ export function useAuth() {
   return context
 }
 
+const enrichUser = (userData) => ({
+  ...userData,
+  isSuperuser: !!userData.isSuperuser,
+  isAdmin: !!userData.isSuperuser,
+  role: userData.isSuperuser ? 'admin' : (userData.isStaff || userData.is_staff ? 'staff' : 'user'),
+})
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
-  const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    checkAuth()
+    const storedUser = localStorage.getItem('user')
+    const token = localStorage.getItem('authToken')
+
+    if (storedUser && token) {
+      try {
+        setUser(enrichUser(JSON.parse(storedUser)))
+      } catch {
+        localStorage.removeItem('authToken')
+        localStorage.removeItem('user')
+      }
+    }
+    setLoading(false)
   }, [])
 
-  const checkAuth = async () => {
-    const token = localStorage.getItem('authToken')
-    const storedUser = localStorage.getItem('user')
-
-      if (token) {
-        try {
-          const userData = await authAPI.getProfile()
-          const user = {
-            id: userData.id,
-            username: userData.username,
-            email: userData.email,
-            firstName: userData.first_name,
-            lastName: userData.last_name,
-            isStaff: userData.is_staff,
-            isSuperuser: userData.is_superuser,
-            avatar: userData.avatar,
-            hasSeenOnboarding: userData.has_seen_onboarding,
-            isAdmin: !!userData.is_superuser,
-            role: userData.is_superuser ? 'admin' : (userData.is_staff ? 'staff' : 'user'),
-          }
-          setUser(user)
-          setIsAuthenticated(true)
-          localStorage.setItem('user', JSON.stringify(user))
-        } catch (error) {
-          const stored = localStorage.getItem('user')
-          if (stored) {
-            try {
-              const parsed = JSON.parse(stored)
-              setUser(parsed)
-              setIsAuthenticated(true)
-            } catch {
-              localStorage.removeItem('authToken')
-              localStorage.removeItem('user')
-              setIsAuthenticated(false)
-              setUser(null)
-            }
-          } else {
-            localStorage.removeItem('authToken')
-            setIsAuthenticated(false)
-            setUser(null)
-          }
-        }
-      } else if (storedUser) {
-        try {
-          const parsed = JSON.parse(storedUser)
-          setUser(parsed)
-          setIsAuthenticated(true)
-        } catch {
-          localStorage.removeItem('user')
-          setIsAuthenticated(false)
-          setUser(null)
-        }
-      }
-
-    setLoading(false)
-  }
-
-  const login = async (userData) => {
+  const login = async (username, password) => {
     try {
-      const enriched = {
-        ...userData,
-        isSuperuser: !!userData.isSuperuser,
-        isAdmin: !!userData.isSuperuser,
-        role: userData.isSuperuser ? 'admin' : (userData.isStaff ? 'staff' : 'user'),
-      }
+      const response = await authAPI.login(username, password)
+      const { token, user: userData } = response.data
+
+      localStorage.setItem('authToken', token)
+
+      const enriched = enrichUser(userData)
       localStorage.setItem('user', JSON.stringify(enriched))
       setUser(enriched)
-      setIsAuthenticated(true)
-      return { success: true }
+
+      return { success: true, user: enriched }
     } catch (error) {
       return {
         success: false,
-        error: error.response?.data?.error || error.message || 'Login failed'
+        error: error.response?.data?.error || error.response?.data?.detail || 'Login failed',
       }
     }
   }
 
-  const logout = async () => {
-    try {
-      localStorage.removeItem('authToken')
-      localStorage.removeItem('user')
-      setUser(null)
-      setIsAuthenticated(false)
-    } catch (error) {
-      console.error('Logout local cleanup failed:', error)
-    }
-
-    try {
-      const token = localStorage.getItem('authToken')
-      if (token) {
-        await authAPI.logout()
-      }
-    } catch (error) {
-      console.error('Logout API call failed:', error)
-    }
+  const logout = () => {
+    authAPI.logout()
+    setUser(null)
 
     const isFile = window.location.protocol === 'file:'
     window.location.href = isFile
@@ -133,8 +78,9 @@ export function AuthProvider({ children }) {
         avatar: data.avatar !== undefined ? data.avatar : user.avatar,
         hasSeenOnboarding: data.has_seen_onboarding !== undefined ? data.has_seen_onboarding : user.hasSeenOnboarding,
       }
-      setUser(updatedUser)
-      localStorage.setItem('user', JSON.stringify(updatedUser))
+      const enriched = enrichUser(updatedUser)
+      setUser(enriched)
+      localStorage.setItem('user', JSON.stringify(enriched))
       return { success: true, data }
     } catch (error) {
       return { success: false, error: error.message }
@@ -144,11 +90,11 @@ export function AuthProvider({ children }) {
   return (
     <AuthContext.Provider value={{
       user,
-      isAuthenticated,
+      isAuthenticated: !!user,
       login,
       logout,
       updateProfile,
-      loading
+      loading,
     }}>
       {children}
     </AuthContext.Provider>

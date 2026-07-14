@@ -4,7 +4,7 @@ import ActionButton from '../components/ActionButton'
 import StatusBadge from '../components/StatusBadge'
 import LoadingSpinner from '../components/LoadingSpinner'
 import ErrorMessage from '../components/ErrorMessage'
-import { Search, Download, Users, MoreHorizontal, Loader2, Printer, X, Filter, ChevronDown, Pencil, Trash2, Eye, AlertCircle, Check, ChevronLeft, ChevronRight, Calendar, CreditCard, BookOpen, User, Phone, Mail, MapPin, Shield } from 'lucide-react'
+import { Search, Download, Users, MoreHorizontal, Loader2, Printer, X, Filter, ChevronDown, Pencil, Trash2, Eye, AlertCircle, Check, ChevronLeft, ChevronRight, Calendar, CreditCard, BookOpen, User, Phone, Mail, MapPin, Shield, Upload } from 'lucide-react'
 import PesoSign from '../components/PesoSign'
 import { studentsAPI, academicAPI, financeAPI } from '../services/api'
 
@@ -54,6 +54,11 @@ export default function StudentsPage() {
 
   const [deleteConfirm, setDeleteConfirm] = useState(null)
   const [deleting, setDeleting] = useState(false)
+
+  const [uploadDialog, setUploadDialog] = useState(false)
+  const [uploadFile, setUploadFile] = useState(null)
+  const [uploadLoading, setUploadLoading] = useState(false)
+  const [uploadResult, setUploadResult] = useState(null)
 
   useEffect(() => { fetchData() }, [])
 
@@ -358,6 +363,43 @@ export default function StudentsPage() {
     showToast('Student records exported successfully')
   }
 
+  const handleFileSelect = (event) => {
+    const file = event.target.files[0]
+    if (file) { setUploadFile(file); setUploadResult(null) }
+  }
+
+  const handleUploadStudents = async () => {
+    if (!uploadFile) return
+    const maxSize = 10 * 1024 * 1024
+    if (uploadFile.size > maxSize) {
+      setUploadResult({ success: false, message: 'File size exceeds 10MB limit.', errors: [] })
+      return
+    }
+    setUploadLoading(true)
+    setUploadResult(null)
+    try {
+      const formData = new FormData()
+      formData.append('file', uploadFile)
+      const response = await studentsAPI.bulkUpload(formData)
+      if (response.success) {
+        setUploadResult({ success: true, message: response.message || 'Upload complete', created: response.created_count, updated: response.updated_count, errors: response.errors || [] })
+        fetchData()
+      } else {
+        setUploadResult({ success: false, message: response.error || 'Upload failed', errors: [] })
+      }
+    } catch (err) {
+      setUploadResult({ success: false, message: err?.response?.data?.error || 'Error uploading file.', errors: [] })
+    } finally {
+      setUploadLoading(false)
+    }
+  }
+
+  const handleCloseUploadDialog = () => {
+    setUploadDialog(false)
+    setUploadFile(null)
+    setUploadResult(null)
+  }
+
   const getStatusBadge = (student) => {
     if (student.status === 'Active') return <StatusBadge status="active" />
     if (student.status === 'Inactive') return <StatusBadge status="inactive" />
@@ -376,7 +418,8 @@ export default function StudentsPage() {
         subtitle={loading ? 'Loading...' : `${filteredStudents.length} of ${students.length} records`}
         breadcrumbs={[{ label: 'Dashboard', href: '/' }, { label: 'Student Management' }, { label: 'Students' }]}
         actions={
-          <ActionButton icon={Download} variant="outline" size="sm" onClick={handleExport}>Export</ActionButton>
+          <><ActionButton icon={Upload} variant="outline" size="sm" onClick={() => setUploadDialog(true)}>Upload</ActionButton>
+          <ActionButton icon={Download} variant="outline" size="sm" onClick={handleExport}>Export</ActionButton></>
         }
       />
 
@@ -847,6 +890,142 @@ export default function StudentsPage() {
             <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
               <ActionButton variant="secondary" onClick={() => setShowEditTuition(false)}>Cancel</ActionButton>
               <ActionButton onClick={handleSaveTuition} loading={savingTuition}>Save Changes</ActionButton>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {uploadDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={handleCloseUploadDialog} />
+          <div className="relative bg-white rounded-2xl shadow-2xl z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto">
+            <div className="sticky top-0 bg-white px-6 py-4 border-b border-gray-100 flex items-center justify-between rounded-t-2xl">
+              <div className="flex items-center gap-2">
+                <Upload size={20} className="text-blue-600" />
+                <h2 className="text-lg font-semibold text-gray-900">Upload Students from Excel</h2>
+              </div>
+              <button onClick={handleCloseUploadDialog} className="p-1 hover:bg-gray-100 rounded-lg transition-colors">
+                <X size={20} className="text-gray-400" />
+              </button>
+            </div>
+            <div className="p-6">
+              <div className="p-3 bg-blue-50 rounded-xl mb-4 text-sm text-blue-800">
+                <p className="mb-1"><strong>Required:</strong> LRN, FirstName, LastName</p>
+                <p className="mb-1"><strong>Optional:</strong> Middle, GradeLevel, LevelType (SHS/BUN), Status, Track_Strand, Section, Tuition</p>
+                <p className="text-xs text-blue-600 mt-2">
+                  <strong>Tuition Rules:</strong><br/>
+                  • New = ₱0 (Non-Payee)<br/>
+                  • Continuing/ALS Graduate = Full tuition (SHS: ₱11,000 | BUN: ₱16,000)<br/>
+                  • Transferee = 70% of tuition<br/>
+                  • Custom Tuition column overrides auto-calculation
+                </p>
+              </div>
+
+              <div className="border-2 border-dashed border-gray-300 rounded-xl p-6 text-center cursor-pointer hover:border-blue-400 hover:bg-blue-50/30 transition-colors mb-4"
+                onClick={() => document.getElementById('upload-file-input').click()}>
+                <input id="upload-file-input" type="file" accept=".xlsx,.xls" onChange={handleFileSelect} className="hidden" />
+                <Upload size={40} className={`mx-auto mb-2 ${uploadFile ? 'text-blue-600' : 'text-gray-400'}`} />
+                {uploadFile ? (
+                  <p className="text-sm font-medium text-blue-600">{uploadFile.name}</p>
+                ) : (
+                  <>
+                    <p className="text-sm text-gray-600">Click to select an Excel file</p>
+                    <p className="text-xs text-gray-400 mt-1">Supports .xlsx files only</p>
+                  </>
+                )}
+              </div>
+
+              {uploadResult && (
+                <div className={`p-3 rounded-xl text-sm mb-4 ${uploadResult.success ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-800'}`}>
+                  <p className="font-medium">{uploadResult.success ? 'Upload complete!' : uploadResult.message}</p>
+                  {uploadResult.success && (
+                    <p className="text-xs mt-1">Created: {uploadResult.created} | Updated: {uploadResult.updated}</p>
+                  )}
+                  {uploadResult.errors?.length > 0 && (
+                    <div className="mt-2 max-h-32 overflow-y-auto">
+                      <p className="text-xs font-medium mb-1">Errors ({uploadResult.errors.length}):</p>
+                      {uploadResult.errors.map((err, i) => (
+                        <p key={i} className="text-xs">{err}</p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="bg-gray-50 rounded-xl p-3 text-xs">
+                <p className="font-medium text-gray-700 mb-2">Sample Excel Format:</p>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-gray-200">
+                        <th className="pr-3 py-1 font-semibold text-gray-600">LRN*</th>
+                        <th className="pr-3 py-1 font-semibold text-gray-600">FirstName*</th>
+                        <th className="pr-3 py-1 font-semibold text-gray-600">Middle</th>
+                        <th className="pr-3 py-1 font-semibold text-gray-600">LastName*</th>
+                        <th className="pr-3 py-1 font-semibold text-gray-600">LevelType</th>
+                        <th className="pr-3 py-1 font-semibold text-gray-600">Status</th>
+                        <th className="pr-3 py-1 font-semibold text-gray-600">Tuition</th>
+                        <th className="py-1 font-semibold text-gray-600">Result</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr className="border-b border-gray-100">
+                        <td className="pr-3 py-1">123456789012</td>
+                        <td className="pr-3 py-1">Juan</td>
+                        <td className="pr-3 py-1">Santos</td>
+                        <td className="pr-3 py-1">Dela Cruz</td>
+                        <td className="pr-3 py-1">SHS</td>
+                        <td className="pr-3 py-1">New</td>
+                        <td className="pr-3 py-1"></td>
+                        <td className="py-1 text-blue-600">₱0</td>
+                      </tr>
+                      <tr className="border-b border-gray-100">
+                        <td className="pr-3 py-1">123456789013</td>
+                        <td className="pr-3 py-1">Maria</td>
+                        <td className="pr-3 py-1"></td>
+                        <td className="pr-3 py-1">Garcia</td>
+                        <td className="pr-3 py-1">SHS</td>
+                        <td className="pr-3 py-1">Continuing</td>
+                        <td className="pr-3 py-1"></td>
+                        <td className="py-1 text-green-600">₱11,000</td>
+                      </tr>
+                      <tr className="border-b border-gray-100">
+                        <td className="pr-3 py-1">123456789014</td>
+                        <td className="pr-3 py-1">Pedro</td>
+                        <td className="pr-3 py-1">Reyes</td>
+                        <td className="pr-3 py-1">Santos</td>
+                        <td className="pr-3 py-1">BUN</td>
+                        <td className="pr-3 py-1">Transferee</td>
+                        <td className="pr-3 py-1"></td>
+                        <td className="py-1 text-yellow-600">₱11,200</td>
+                      </tr>
+                      <tr>
+                        <td className="pr-3 py-1">123456789015</td>
+                        <td className="pr-3 py-1">Ana</td>
+                        <td className="pr-3 py-1"></td>
+                        <td className="pr-3 py-1">Cruz</td>
+                        <td className="pr-3 py-1">BUN</td>
+                        <td className="pr-3 py-1">Continuing</td>
+                        <td className="pr-3 py-1">5000</td>
+                        <td className="py-1 text-purple-600">₱5,000</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p className="text-xs text-gray-400 mt-2">* Required columns. Leave Tuition blank for auto-calculation.</p>
+              </div>
+            </div>
+            <div className="sticky bottom-0 bg-white px-6 py-4 border-t border-gray-100 flex justify-end gap-3 rounded-b-2xl">
+              <button onClick={handleCloseUploadDialog} className="px-4 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-xl transition-colors">
+                {uploadResult?.success ? 'Close' : 'Cancel'}
+              </button>
+              {!uploadResult?.success && (
+                <button onClick={handleUploadStudents} disabled={!uploadFile || uploadLoading}
+                  className="px-4 py-2.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-colors disabled:opacity-50 flex items-center gap-2">
+                  {uploadLoading ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
+                  {uploadLoading ? 'Uploading...' : 'Upload Students'}
+                </button>
+              )}
             </div>
           </div>
         </div>

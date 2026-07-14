@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { useReactToPrint } from 'react-to-print'
 import PageHeader from '../components/PageHeader'
 import ActionButton from '../components/ActionButton'
 import { Search, Receipt, CreditCard, Banknote, CheckCircle, Clock, Loader2, Printer, X, AlertCircle, Check, Plus, User, Users } from 'lucide-react'
@@ -45,6 +46,21 @@ export default function CashierPage() {
   const receiptRef = useRef(null)
   const [receiptNumber, setReceiptNumber] = useState(1)
   const { config } = useSchoolConfig()
+  const [triggerPrint, setTriggerPrint] = useState(false)
+
+  const reactToPrintFn = useReactToPrint({
+    contentRef: receiptRef,
+    documentTitle: 'Official Receipt',
+    onBeforePrint: () => Promise.resolve(),
+    onAfterPrint: () => setShowReceipt(false),
+  })
+
+  useEffect(() => {
+    if (triggerPrint && showReceipt && selectedTransaction && receiptRef.current) {
+      setTriggerPrint(false)
+      reactToPrintFn()
+    }
+  }, [triggerPrint, showReceipt, selectedTransaction, receiptRef, reactToPrintFn])
 
   const [paymentType, setPaymentType] = useState('student')
 
@@ -384,14 +400,15 @@ export default function CashierPage() {
     }
   }
 
-  const handlePrintReceipt = (transaction) => {
+  const handlePrintReceipt = useCallback((transaction) => {
     const receiptNo = generateReceiptNo()
     setSelectedTransaction({ ...transaction, receiptNo })
     setShowReceipt(true)
     const next = receiptCounter + 1
     setReceiptCounter(next)
     localStorage.setItem('cashierReceiptCounter', String(next))
-  }
+    setTriggerPrint(true)
+  }, [receiptCounter])
 
   const paymentMethods = [
     { id: 'cash', label: 'Cash', icon: Banknote },
@@ -803,7 +820,7 @@ export default function CashierPage() {
                 Close
               </button>
               <button
-                onClick={() => window.print()}
+                onClick={() => reactToPrintFn()}
                 className="flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-colors"
               >
                 <Printer size={15} /> Print
@@ -949,18 +966,13 @@ export default function CashierPage() {
         .animate-slide-up { animation: slide-up 0.3s ease-out; }
         @media print {
           @page { size: 80mm auto; margin: 4mm; }
-          body * { visibility: hidden !important; }
-          .print-receipt, .print-receipt *, .print-area, .print-area * { visibility: visible !important; }
-          .print-area { position: absolute !important; top: 0 !important; left: 0 !important; width: 100% !important; }
           .print-receipt {
-            position: absolute !important; left: 0 !important; top: 0 !important;
-            width: 80mm !important; max-width: 80mm !important;
-            margin: 0 !important; padding: 4mm !important;
-            box-shadow: none !important; background: white !important;
-            font-size: 11px !important; line-height: 1.3 !important;
-            color: #000 !important;
+            margin: 0 auto; padding: 4mm;
+            box-shadow: none; background: white;
+            font-size: 11px; line-height: 1.3;
+            color: #000;
           }
-          .print-receipt > * { font-size: 11px !important; }
+          .print-receipt > * { font-size: 11px; }
         }
       `}</style>
     </div>

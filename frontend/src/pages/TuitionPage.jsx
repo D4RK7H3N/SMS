@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
+import { useReactToPrint } from 'react-to-print'
 import PageHeader from '../components/PageHeader'
 import ActionButton from '../components/ActionButton'
 import { financeAPI, studentsAPI } from '../services/api'
@@ -72,6 +73,24 @@ export default function TuitionPage() {
     payment_date: new Date().toISOString().split('T')[0],
     reference_no: '',
     notes: ''
+  })
+  const [settling, setSettling] = useState(false)
+
+  const soaRef = useRef(null)
+  const receiptRef = useRef(null)
+
+  const reactToPrintSOA = useReactToPrint({
+    contentRef: soaRef,
+    documentTitle: 'Statement of Account',
+    onBeforePrint: () => Promise.resolve(),
+    onAfterPrint: () => {},
+  })
+
+  const reactToPrintReceipt = useReactToPrint({
+    contentRef: receiptRef,
+    documentTitle: 'Official Receipt',
+    onBeforePrint: () => Promise.resolve(),
+    onAfterPrint: () => {},
   })
 
   const showToast = (message, type = 'success') => {
@@ -386,9 +405,9 @@ export default function TuitionPage() {
     setShowSOAModal(true)
   }
 
-  const handlePrintSOA = () => {
-    window.print()
-  }
+  const handlePrintSOA = useCallback(() => {
+    reactToPrintSOA()
+  }, [reactToPrintSOA])
 
   const openSettleModal = () => {
     if (!soaRecord) return
@@ -893,7 +912,7 @@ export default function TuitionPage() {
                 </button>
               </div>
             </div>
-            <div className="p-6 sm:p-8 soa-content">
+            <div ref={soaRef} className="p-6 sm:p-8 soa-content">
               <div className="text-center mb-6 border-b-2 border-gray-200 pb-4">
                 <h1 className="text-xl font-bold text-gray-900">{schoolConfig?.school_name || 'My School'}</h1>
                 <p className="text-sm text-gray-500">{schoolConfig?.address_line1 || ''}{schoolConfig?.address_line2 ? ', ' + schoolConfig?.address_line2 : ''}</p>
@@ -1211,7 +1230,7 @@ export default function TuitionPage() {
                 <Receipt size={18} className="text-blue-600" /> Official Receipt
               </h2>
               <div className="flex items-center gap-2">
-                <button onClick={() => window.print()} className="p-2 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-600 transition-colors" title="Print">
+                <button onClick={() => reactToPrintReceipt()} className="p-2 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-600 transition-colors" title="Print">
                   <Printer size={18} />
                 </button>
                 <button onClick={() => { setShowOfficialReceipt(false); setReceiptData(null) }} className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors">
@@ -1219,7 +1238,7 @@ export default function TuitionPage() {
                 </button>
               </div>
             </div>
-            <div className="p-6 sm:p-8 receipt-content">
+            <div ref={receiptRef} className="p-6 sm:p-8 receipt-content">
               <div className="text-center mb-6 border-b-2 border-gray-200 pb-4">
                 <h1 className="text-xl font-bold text-gray-900">{schoolConfig?.school_name || 'My School'}</h1>
                 <p className="text-sm text-gray-500">{schoolConfig?.address_line1 || ''}{schoolConfig?.address_line2 ? ', ' + schoolConfig?.address_line2 : ''}</p>
@@ -1291,7 +1310,7 @@ export default function TuitionPage() {
             </div>
             <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3 no-print">
               <ActionButton variant="secondary" onClick={() => { setShowOfficialReceipt(false); setReceiptData(null) }}>Close</ActionButton>
-              <ActionButton onClick={() => window.print()} icon={Printer}>Print Receipt</ActionButton>
+              <ActionButton onClick={() => reactToPrintReceipt()} icon={Printer}>Print Receipt</ActionButton>
             </div>
           </div>
         </div>
@@ -1309,12 +1328,6 @@ export default function TuitionPage() {
         .animate-slide-up { animation: slide-up 0.3s ease-out; }
 
         @media print {
-          body * { visibility: hidden; overflow: visible !important; max-height: none !important; }
-          .soa-content, .soa-content *, .receipt-content, .receipt-content *, .print-area, .print-area * { visibility: visible; }
-          .soa-content { position: absolute; left: 0; top: 0; width: 100%; padding: 20px !important; overflow: visible !important; max-height: none !important; }
-          .receipt-content { position: absolute; left: 0; top: 0; width: 100%; padding: 20px !important; overflow: visible !important; max-height: none !important; }
-          .print-area { position: absolute; top: 0; left: 0; width: 100%; overflow: visible !important; }
-          .no-print { display: none !important; }
           .soa-content table { page-break-inside: auto; }
           .soa-content tr { page-break-inside: avoid; }
           @page { margin: 0.5in; }
