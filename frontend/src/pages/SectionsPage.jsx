@@ -1,8 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import PageHeader from '../components/PageHeader'
 import ActionButton from '../components/ActionButton'
-import { Search, Plus, Download, Loader2, X, Users, BookOpen, Layers, LayoutGrid } from 'lucide-react'
-import { academicAPI } from '../services/api'
+import { Search, Plus, Download, Loader2, X, Users, BookOpen, Layers, LayoutGrid, Printer } from 'lucide-react'
+import { useReactToPrint } from 'react-to-print'
+import { academicAPI, studentsAPI } from '../services/api'
+import StudentSectionReport from '../components/StudentSectionReport'
 
 export default function SectionsPage() {
   const [sections, setSections] = useState([])
@@ -13,6 +15,41 @@ export default function SectionsPage() {
   const [addForm, setAddForm] = useState({ name: '', grade_level: '', track: '' })
   const [toast, setToast] = useState(null)
   const [saving, setSaving] = useState(false)
+  const [printDialog, setPrintDialog] = useState(false)
+  const [printSection, setPrintSection] = useState(null)
+  const [printStudents, setPrintStudents] = useState([])
+  const [printLoading, setPrintLoading] = useState(false)
+  const reportRef = useRef()
+
+  const reactToPrintFn = useReactToPrint({
+    contentRef: reportRef,
+    documentTitle: 'Student Section Report',
+  })
+
+  const handlePrint = useCallback(() => {
+    reactToPrintFn()
+  }, [reactToPrintFn])
+
+  const handlePrintSection = async (section) => {
+    setPrintSection(section)
+    setPrintDialog(true)
+    setPrintLoading(true)
+    try {
+      const data = await studentsAPI.getAll()
+      const list = data.results || data || []
+      const filtered = list.filter(s =>
+        s.section === section.name ||
+        s.current_grade_level === section.grade_level ||
+        s.grade === section.grade_level
+      )
+      setPrintStudents(filtered.sort((a, b) => (a.last_name || '').localeCompare(b.last_name || '')))
+    } catch (err) {
+      console.error('Error fetching students for print:', err)
+      setPrintStudents([])
+    } finally {
+      setPrintLoading(false)
+    }
+  }
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type })
@@ -177,6 +214,7 @@ export default function SectionsPage() {
                   <th className="px-4 py-3">Enrolled</th>
                   <th className="px-4 py-3 hidden sm:table-cell">Adviser</th>
                   <th className="px-4 py-3 hidden md:table-cell">Room</th>
+                  <th className="px-4 py-3 w-12"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50 text-xs sm:text-sm">
@@ -194,6 +232,13 @@ export default function SectionsPage() {
                     <td className="px-4 py-3 hidden md:table-cell">
                       {section.room || 'TBA'}
                     </td>
+                    <td className="px-4 py-3">
+                      <button onClick={() => handlePrintSection(section)}
+                        className="p-1.5 hover:bg-blue-50 rounded-lg transition-colors text-blue-600 hover:text-blue-700"
+                        title="Print student list">
+                        <Printer size={16} />
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -201,6 +246,66 @@ export default function SectionsPage() {
           </div>
         )}
       </div>
+      {printDialog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => { setPrintDialog(false); setPrintSection(null) }} />
+          <div className="relative bg-white rounded-2xl shadow-2xl z-10 w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+            <div className="sticky top-0 bg-white px-6 py-4 border-b border-gray-100 flex items-center justify-between rounded-t-2xl">
+              <div className="flex items-center gap-2">
+                <Printer size={20} className="text-blue-600" />
+                <h2 className="text-lg font-semibold text-gray-900">
+                  Print Section: {printSection?.name || 'Student List'}
+                </h2>
+                <span className="ml-2 px-2 py-0.5 bg-blue-50 text-blue-700 text-xs font-medium rounded-full">
+                  {printStudents.length} students
+                </span>
+              </div>
+              <button onClick={() => { setPrintDialog(false); setPrintSection(null) }} className="p-1 hover:bg-gray-100 rounded-lg transition-colors">
+                <X size={20} className="text-gray-400" />
+              </button>
+            </div>
+            <div className="p-6">
+              {printLoading ? (
+                <div className="flex items-center justify-center py-12">
+                  <Loader2 size={32} className="animate-spin text-blue-600" />
+                  <span className="ml-2 text-gray-500">Loading students...</span>
+                </div>
+              ) : (
+                <>
+                  <div className="mb-4 p-3 bg-blue-50 rounded-xl text-sm text-blue-800">
+                    This report will include {printStudents.length} students.
+                    {printSection?.grade_level && <> | Grade: {printSection.grade_level}</>}
+                    {printSection?.name && <> | Section: {printSection.name}</>}
+                    {printSection?.track && <> | Track: {printSection.track}</>}
+                  </div>
+                  <div className="border border-gray-200 rounded-xl overflow-auto max-h-[60vh]">
+                    <StudentSectionReport
+                      ref={reportRef}
+                      students={printStudents}
+                      filters={{
+                        section: printSection?.name,
+                        gradeLevel: printSection?.grade_level,
+                        strand: printSection?.track,
+                      }}
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+            <div className="sticky bottom-0 bg-white px-6 py-4 border-t border-gray-100 flex justify-end gap-3 rounded-b-2xl">
+              <button onClick={() => { setPrintDialog(false); setPrintSection(null) }}
+                className="px-4 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-xl transition-colors">
+                Close
+              </button>
+              <button onClick={handlePrint} disabled={printLoading || printStudents.length === 0}
+                className="px-4 py-2.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-colors disabled:opacity-50 flex items-center gap-2">
+                <Printer size={16} /> Print
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {toast && (
         <div className={`fixed bottom-6 right-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'}`}>
           {toast.message}

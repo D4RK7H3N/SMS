@@ -49,3 +49,7 @@ Thumbs.db
 school_pos/media/
 school_pos/static/
 school_pos/staticfiles/
+
+# External projects (own git repos)
+Darkzhen-project/
+PORTFOLIO/

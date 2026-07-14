@@ -14,7 +14,7 @@
     "build": "npm run gen-icons && vite build",
     "preview": "vite preview",
     "electron": "electron .",
-    "electron:dev": "concurrently \"npm run dev\" \"wait-on http://localhost:5173 && electron .\"",
+    "start": "concurrently \"npm run dev\" \"wait-on http://localhost:5173 && electron .\"",
     "build:win": "npm run build && electron-builder --win --x64 --ia32",
     "build:win:x64": "npm run build && electron-builder --win --x64",
     "build:win:x86": "npm run build && electron-builder --win --ia32",
