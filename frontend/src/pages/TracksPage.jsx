@@ -14,6 +14,9 @@ export default function TracksPage() {
   const [addForm, setAddForm] = useState({ code: '', name: '' })
   const [toast, setToast] = useState(null)
   const [saving, setSaving] = useState(false)
+  const [editTrack, setEditTrack] = useState(null)
+  const [editForm, setEditForm] = useState({ code: '', name: '' })
+  const [deleteConfirm, setDeleteConfirm] = useState(null)
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type })
@@ -52,6 +55,42 @@ export default function TracksPage() {
     { label: 'Total Students', value: totalStudents, icon: Users, statBg: 'bg-green-50', iconBg: 'bg-green-100', iconColor: 'text-green-600' },
     { label: 'Active Tracks', value: activeTracks, icon: CheckCircle, statBg: 'bg-purple-50', iconBg: 'bg-purple-100', iconColor: 'text-purple-600' },
   ]
+
+  const handleEdit = (track) => {
+    setEditTrack(track)
+    setEditForm({ code: track.code || '', name: track.name || '' })
+  }
+
+  const handleSaveEdit = async () => {
+    if (!editTrack || saving) return
+    if (!editForm.code.trim()) { showToast('Track code is required', 'error'); return }
+    if (!editForm.name.trim()) { showToast('Track name is required', 'error'); return }
+    setSaving(true)
+    try {
+      await academicAPI.updateTrack(editTrack.id, editForm)
+      setEditTrack(null)
+      setEditForm({ code: '', name: '' })
+      fetchTracks()
+      showToast('Track updated successfully')
+    } catch (err) {
+      showToast('Failed to update track', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleDelete = async (track) => {
+    try {
+      await academicAPI.deleteTrack(track.id)
+      setDeleteConfirm(null)
+      fetchTracks()
+      showToast('Track deleted successfully')
+    } catch (err) {
+      const msg = err?.response?.data?.detail || 'Failed to delete track'
+      showToast(msg, 'error')
+      setDeleteConfirm(null)
+    }
+  }
 
   const handleCloseModal = () => {
     setShowAdd(false)
@@ -181,10 +220,10 @@ export default function TracksPage() {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1">
-                        <button className="p-1.5 hover:bg-gray-100 rounded touch-manipulation">
+                        <button onClick={() => handleEdit(track)} className="p-1.5 hover:bg-gray-100 rounded touch-manipulation">
                           <Edit size={16} className="text-gray-400" />
                         </button>
-                        <button className="p-1.5 hover:bg-red-50 rounded touch-manipulation">
+                        <button onClick={() => setDeleteConfirm(track)} className="p-1.5 hover:bg-red-50 rounded touch-manipulation">
                           <Trash2 size={16} className="text-red-400" />
                         </button>
                       </div>
@@ -196,6 +235,66 @@ export default function TracksPage() {
           </div>
         )}
       </div>
+      {/* Edit Track Dialog */}
+      {editTrack && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => { setEditTrack(null); setEditForm({ code: '', name: '' }) }} />
+          <div className="relative bg-white rounded-2xl shadow-2xl z-10 w-full max-w-md">
+            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
+                <Edit size={18} className="text-blue-600" /> Edit Track
+              </h2>
+              <button onClick={() => { setEditTrack(null); setEditForm({ code: '', name: '' }) }} className="p-1 hover:bg-gray-100 rounded-lg transition-colors">
+                <X size={18} className="text-gray-400" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-gray-500 mb-1">Track Code <span className="text-red-500">*</span></label>
+                <input value={editForm.code} onChange={e => setEditForm({ ...editForm, code: e.target.value })}
+                  className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900" />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-500 mb-1">Track Name <span className="text-red-500">*</span></label>
+                <input value={editForm.name} onChange={e => setEditForm({ ...editForm, name: e.target.value })}
+                  className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900" />
+              </div>
+            </div>
+            <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">
+              <button onClick={() => { setEditTrack(null); setEditForm({ code: '', name: '' }) }}
+                className="px-4 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-xl transition-colors">Cancel</button>
+              <button onClick={handleSaveEdit} disabled={saving}
+                className="px-4 py-2.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-colors disabled:opacity-50 flex items-center gap-2">
+                {saving ? <Loader2 size={16} className="animate-spin" /> : null} Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation */}
+      {deleteConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setDeleteConfirm(null)} />
+          <div className="relative bg-white rounded-2xl shadow-2xl p-6 z-10 w-full max-w-sm">
+            <div className="w-14 h-14 bg-red-100 rounded-2xl flex items-center justify-center mb-4 mx-auto">
+              <Trash2 size={24} className="text-red-600" />
+            </div>
+            <h2 className="text-lg font-semibold text-gray-900 text-center mb-2">Delete Track?</h2>
+            <p className="text-sm text-gray-500 text-center mb-5">
+              Are you sure you want to delete <strong>{deleteConfirm.name}</strong> ({deleteConfirm.code})?
+            </p>
+            <div className="flex gap-3">
+              <button onClick={() => setDeleteConfirm(null)} className="flex-1 px-4 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-xl transition-colors">Cancel</button>
+              <button onClick={() => handleDelete(deleteConfirm)}
+                className="flex-1 px-4 py-2.5 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-xl transition-colors flex items-center justify-center gap-2">
+                <Trash2 size={16} /> Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {toast && (
         <div className={`fixed bottom-6 right-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'}`}>
           {toast.message}
