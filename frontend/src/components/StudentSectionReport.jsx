@@ -64,8 +64,7 @@ const StudentSectionReport = forwardRef(({ students, filters, schoolName }, ref)
             <th className="border border-gray-300 px-2 py-2.5 text-center font-bold w-[5%]">No.</th>
             <th className="border border-gray-300 px-2 py-2.5 text-left font-bold w-[15%]">LRN</th>
             <th className="border border-gray-300 px-2 py-2.5 text-left font-bold w-[35%]">Full Name</th>
-            <th className="border border-gray-300 px-2 py-2.5 text-left font-bold w-[15%]">Grade/Year</th>
-            <th className="border border-gray-300 px-2 py-2.5 text-left font-bold w-[15%]">Status</th>
+            <th className="border border-gray-300 px-2 py-2.5 text-left font-bold w-[30%]">Grade/Year</th>
           </tr>
         </thead>
         <tbody>
@@ -77,12 +76,11 @@ const StudentSectionReport = forwardRef(({ students, filters, schoolName }, ref)
                 {s.last_name?.toUpperCase()}, {s.first_name} {s.middle_name ? `${s.middle_name.charAt(0)}.` : ''}
               </td>
               <td className="border border-gray-300 px-2 py-2.5" style={{ color: '#000' }}>{getGradeYear(s)}</td>
-              <td className="border border-gray-300 px-2 py-2.5" style={{ color: '#000' }}>{s.enrollment_status || 'Active'}</td>
             </tr>
           ))}
           {students.length === 0 && (
             <tr>
-              <td colSpan={5} className="border border-gray-300 py-10 text-center text-gray-400 italic">No students found.</td>
+              <td colSpan={4} className="border border-gray-300 py-10 text-center text-gray-400 italic">No students found.</td>
             </tr>
           )}
         </tbody>
