@@ -12,7 +12,9 @@ compatibility_date = "2026-07-01"
 [[d1_databases]]
 binding = "DB"              # Available as env.DB in the Worker
 database_name = "sms2-db"
-database_id = "your-d1-database-id-here"  # Replace after `wrangler d1 create sms2-db`
+# IMPORTANT: Replace with your actual D1 database ID after creation:
+#   wrangler d1 create sms2-db
+database_id = "your-d1-database-id-here"
 
 # ============================================================================
 # R2 STORAGE BINDING (for documents, photos, receipts)
@@ -24,8 +26,11 @@ bucket_name = "sms-2-storage"
 # ============================================================================
 # ENVIRONMENT VARIABLES
 # ============================================================================
+# SECURITY: JWT_SECRET must NEVER be committed.
+# Set it via Wrangler secrets before first deploy:
+#   wrangler secret put JWT_SECRET
+#   (then type or paste your strong random secret, min 32 chars)
 [vars]
-JWT_SECRET = "your-jwt-secret-change-in-production-min-32-chars"
 JWT_EXPIRY = "8h"                    # Token lifetime
 OR_PREFIX = "OR"                     # Official Receipt number prefix
 SCHOOL_NAME = "Sagay City College Inc."

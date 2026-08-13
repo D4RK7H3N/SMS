@@ -23,9 +23,8 @@ def get_local_ip():
 
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.getenv(
-    "SECRET_KEY", "django-insecure-^4oe2d!y*7^$wm6a!(u48x=g^6%0ec76j8gd4rpe)1u3cc)g_5"
-)
+# Fail hard if SECRET_KEY is not set — never use a fallback default.
+SECRET_KEY = os.environ["SECRET_KEY"]
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.getenv("DEBUG", "False").lower() in ["true", "1", "yes"]
@@ -44,13 +43,12 @@ SUBNET = (
 )
 
 ALLOWED_HOSTS = [
-    SERVER_IP,  # Your server's IP address
-    'www.darkzhub.asia', 
-    "localhost",  # For local testing
-    "127.0.0.1",  # Loopback address
-    ".ngrok-free.dev", # Allow ngrok subdomains for testing
-    ".railway.app",  # Railway deployment
-    ".vercel.app",  # Vercel deployment
+    SERVER_IP,
+    "sms2-api.darkzhub.asia",
+    "www.darkzhub.asia",
+    "localhost",
+    "127.0.0.1",
+    # Add exact deployment FQDNs here; avoid wildcard subdomains
 ]
 
 # ============================================================================
@@ -212,7 +210,7 @@ DATABASES = {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": os.getenv("DB_NAME", "SMSS"),
         "USER": os.getenv("DB_USER", "postgres"),
-        "PASSWORD": os.getenv("DB_PASSWORD", "darkzhen"),
+        "PASSWORD": os.environ["DB_PASSWORD"],
         "HOST": os.getenv("DB_HOST", "localhost"),
         "PORT": os.getenv("DB_PORT", "5432"),
     }
@@ -299,13 +297,14 @@ CORS_ALLOW_ALL_ORIGINS = False
 CORS_ALLOW_CREDENTIALS = True
 
 CORS_ALLOWED_ORIGINS = [
+    "https://sms2-api.darkzhub.asia",
     "http://localhost:5173",
     "http://localhost:8000",
     "https://grafting-demote-cruelly.ngrok-free.dev",
-    "https://*.up.railway.app",
     "https://sms-2-production.up.railway.app",
-    "https://*.vercel.app",
     "https://www.darkzhub.asia",
+    "https://frontend.reperiajames.workers.dev",
+    "https://sms.darkzhub.asia",
 ]
 
 # ============================================================================
@@ -316,7 +315,8 @@ SESSION_SAVE_EVERY_REQUEST = True
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_DOMAIN = None  # Allow cross-IP sessions
 SESSION_COOKIE_SAMESITE = "Lax"
-SESSION_COOKIE_SECURE = not DEBUG  # True on Railway (HTTPS), False for local LAN testing
+# Use env explicitly: True for HTTPS deployments, False for plain-HTTP LAN
+SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "False").lower() in ["true", "1", "yes"]
 SESSION_COOKIE_PATH = "/"
 
 # ============================================================================
@@ -324,11 +324,13 @@ SESSION_COOKIE_PATH = "/"
 # ============================================================================
 CSRF_COOKIE_DOMAIN = None
 CSRF_COOKIE_SAMESITE = "Lax"
-CSRF_COOKIE_SECURE = not DEBUG  # True on Railway (HTTPS), False for local LAN testing
+# Use env explicitly: True for HTTPS deployments, False for plain-HTTP LAN
+CSRF_COOKIE_SECURE = os.getenv("CSRF_COOKIE_SECURE", "False").lower() in ["true", "1", "yes"]
 CSRF_COOKIE_PATH = "/"
 CSRF_COOKIE_HTTPONLY = False  # JavaScript needs to access it
 
 CSRF_TRUSTED_ORIGINS = [
+    "https://sms2-api.darkzhub.asia",
     f"http://{SERVER_IP}:8000",
     f"http://{SERVER_IP}:80",
     f"http://{SERVER_IP}:3000",
@@ -336,20 +338,21 @@ CSRF_TRUSTED_ORIGINS = [
     "http://localhost:8000",
     "http://127.0.0.1",
     "http://127.0.0.1:8000",
-    'https://www.darkzhub.asia',
+    "https://www.darkzhub.asia",
     "https://sms-2-production.up.railway.app",
-    "https://*.vercel.app",
+    "https://frontend.reperiajames.workers.dev",
+    "https://sms.darkzhub.asia",
 ]
 
 # ============================================================================
-# SECURITY SETTINGS (for LAN only)
+# SECURITY SETTINGS
 # ============================================================================
-# For production, set these to True and use HTTPS
-SECURE_SSL_REDIRECT = False
+# Enable SSL redirect only on HTTPS-deployed environments (e.g., Railway)
+SECURE_SSL_REDIRECT = os.getenv("SECURE_SSL_REDIRECT", "False").lower() in ["true", "1", "yes"]
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_SECURITY_POLICY = False  # Allow Electron app to load resources
-X_FRAME_OPTIONS = "ALLOWALL"  # Allow framing (Electron uses embedded windows)
+X_FRAME_OPTIONS = "DENY"  # Clickjacking protection; use @xframe_options_exempt per-view if needed
 
 # ============================================================================
 # LOGGING CONFIGURATION

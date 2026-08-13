@@ -7,6 +7,7 @@ import PesoSign from '../components/PesoSign'
 import StatusBadge from '../components/StatusBadge'
 import apiClient, { financeAPI, studentsAPI } from '../services/api'
 import { useSchoolConfig } from '../contexts/SchoolConfigContext'
+import { storage } from '../services/storage'
 
 const methodMap = {
   'cash': 'Cash',
@@ -30,7 +31,7 @@ export default function CashierPage() {
   const [toast, setToast] = useState(null)
   const [receiptCounter, setReceiptCounter] = useState(() => {
     try {
-      const saved = localStorage.getItem('cashierReceiptCounter')
+      const saved = storage.getSync('cashierReceiptCounter')
       const n = parseInt(saved, 10)
       return !isNaN(n) && n > 0 ? n : 1
     } catch {
@@ -400,13 +401,13 @@ export default function CashierPage() {
     }
   }
 
-  const handlePrintReceipt = useCallback((transaction) => {
+  const handlePrintReceipt = useCallback(async (transaction) => {
     const receiptNo = generateReceiptNo()
     setSelectedTransaction({ ...transaction, receiptNo })
     setShowReceipt(true)
     const next = receiptCounter + 1
     setReceiptCounter(next)
-    localStorage.setItem('cashierReceiptCounter', String(next))
+    await storage.set('cashierReceiptCounter', String(next))
     setTriggerPrint(true)
   }, [receiptCounter])
 
@@ -950,7 +951,7 @@ export default function CashierPage() {
       )}
 
       {toast && (
-        <div className={`fixed bottom-6 right-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${
+        <div className={`fixed bottom-6 left-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${
           toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'
         }`}>
           {toast.type === 'error' ? <AlertCircle size={16} /> : <Check size={16} />}

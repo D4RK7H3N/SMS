@@ -1,5 +1,6 @@
 import { forwardRef, useState } from 'react'
 import { useSchoolConfig } from '../contexts/SchoolConfigContext'
+import { storage } from '../services/storage'
 
 export const formatCurrency = (amount) => {
   return `₱${parseFloat(amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`
@@ -7,7 +8,8 @@ export const formatCurrency = (amount) => {
 
 const getProcessorName = () => {
   try {
-    const user = JSON.parse(localStorage.getItem('user'))
+    const raw = storage.getSync('user')
+    const user = raw ? JSON.parse(raw) : null
     return user?.username || 'Cashier'
   } catch {
     return 'Cashier'

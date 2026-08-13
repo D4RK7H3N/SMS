@@ -4,6 +4,7 @@ from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.authtoken.models import Token
+from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from django.db.models import Q, Sum
@@ -572,44 +573,38 @@ class StudentViewSet(viewsets.ModelViewSet):
         }
 
         if promote_type in ["shs", "all"]:
-            # Grade 11 -> Grade 12
-            grade_11 = (
-                Student.objects.filter(level_type="SHS", shs_grade="11")
-                .exclude(enrollment_status="Graduated")
-                .values(
-                    "id", "first_name", "last_name", "lrn", "section", "track_strand"
-                )
+            grade_11 = Student.objects.filter(
+                Q(level_type="SHS", shs_grade="11") |
+                Q(current_grade_level="Grade 11")
+            ).exclude(enrollment_status="Graduated").values(
+                "id", "first_name", "last_name", "lrn", "section", "track_strand"
             )
             preview["shs_grade_11"] = list(grade_11)
 
-            # Grade 12 -> Graduated
-            grade_12 = (
-                Student.objects.filter(level_type="SHS", shs_grade="12")
-                .exclude(enrollment_status="Graduated")
-                .values(
-                    "id", "first_name", "last_name", "lrn", "section", "track_strand"
-                )
+            grade_12 = Student.objects.filter(
+                Q(level_type="SHS", shs_grade="12") |
+                Q(current_grade_level="Grade 12")
+            ).exclude(enrollment_status="Graduated").values(
+                "id", "first_name", "last_name", "lrn", "section", "track_strand"
             )
             preview["shs_grade_12"] = list(grade_12)
 
         if promote_type in ["bundled", "all"]:
-            # Bundled Year 1 -> Year 2
-            year_1 = (
-                Student.objects.filter(level_type="BUN", college_year="1")
-                .exclude(enrollment_status="Graduated")
-                .values(
-                    "id", "first_name", "last_name", "lrn", "section", "track_strand"
-                )
+            year_1 = Student.objects.filter(
+                Q(level_type="BUN", college_year="1") |
+                Q(current_grade_level="1st Year Bundled") |
+                Q(current_grade_level="1st Year Tesda Accredited")
+            ).exclude(enrollment_status="Graduated").values(
+                "id", "first_name", "last_name", "lrn", "section", "track_strand"
             )
             preview["bundled_year_1"] = list(year_1)
 
-            # Bundled Year 2 -> Graduated
-            year_2 = (
-                Student.objects.filter(level_type="BUN", college_year="2")
-                .exclude(enrollment_status="Graduated")
-                .values(
-                    "id", "first_name", "last_name", "lrn", "section", "track_strand"
-                )
+            year_2 = Student.objects.filter(
+                Q(level_type="BUN", college_year="2") |
+                Q(current_grade_level="2nd Year Bundled") |
+                Q(current_grade_level="2nd Year Tesda Accredited")
+            ).exclude(enrollment_status="Graduated").values(
+                "id", "first_name", "last_name", "lrn", "section", "track_strand"
             )
             preview["bundled_year_2"] = list(year_2)
 
@@ -634,18 +629,17 @@ class StudentViewSet(viewsets.ModelViewSet):
 
         try:
             if promote_type in ["shs", "all"]:
-                # Grade 11 -> Grade 12
                 grade_11_students = Student.objects.filter(
-                    level_type="SHS", shs_grade="11"
+                    Q(level_type="SHS", shs_grade="11") |
+                    Q(current_grade_level="Grade 11")
                 ).exclude(enrollment_status="Graduated")
 
                 for student in grade_11_students:
+                    student.level_type = "SHS"
                     student.shs_grade = "12"
                     student.current_grade_level = "Grade 12"
                     student.enrollment_status = "Continuing"
 
-                    # Add Grade 12 tuition (11,000 for Continuing SHS)
-                    # Use Decimal for accurate currency calculation
                     try:
                         current_balance = (
                             Decimal(str(student.tuition_balance))
@@ -655,36 +649,37 @@ class StudentViewSet(viewsets.ModelViewSet):
                         additional_tuition = Decimal("11000")
                         student.tuition_balance = current_balance + additional_tuition
                     except Exception as e:
-                        # Fallback if there's any issue with decimal conversion
                         print(f"Error updating tuition for {student.lrn}: {e}")
-                        # If current balance is invalid, just set to the new tuition
                         student.tuition_balance = 11000
 
                     student.save()
                     promoted_count += 1
 
-                # Grade 12 -> Graduated
                 grade_12_students = Student.objects.filter(
-                    level_type="SHS", shs_grade="12"
+                    Q(level_type="SHS", shs_grade="12") |
+                    Q(current_grade_level="Grade 12")
                 ).exclude(enrollment_status="Graduated")
 
                 for student in grade_12_students:
+                    student.level_type = "SHS"
+                    student.shs_grade = "12"
                     student.enrollment_status = "Graduated"
                     student.save()
                     graduated_count += 1
 
             if promote_type in ["bundled", "all"]:
-                # Bundled Year 1 -> Year 2
                 year_1_students = Student.objects.filter(
-                    level_type="BUN", college_year="1"
+                    Q(level_type="BUN", college_year="1") |
+                    Q(current_grade_level="1st Year Bundled") |
+                    Q(current_grade_level="1st Year Tesda Accredited")
                 ).exclude(enrollment_status="Graduated")
 
                 for student in year_1_students:
+                    student.level_type = "BUN"
                     student.college_year = "2"
-                    student.current_grade_level = "2nd Year Tesda Accredited"
+                    student.current_grade_level = "2nd Year Bundled"
                     student.enrollment_status = "Continuing"
 
-                    # Add Year 2 tuition (16,000 for Continuing Bundled)
                     try:
                         current_balance = (
                             Decimal(str(student.tuition_balance))
@@ -703,12 +698,15 @@ class StudentViewSet(viewsets.ModelViewSet):
                     student.save()
                     promoted_count += 1
 
-                # Bundled Year 2 -> Graduated
                 year_2_students = Student.objects.filter(
-                    level_type="BUN", college_year="2"
+                    Q(level_type="BUN", college_year="2") |
+                    Q(current_grade_level="2nd Year Bundled") |
+                    Q(current_grade_level="2nd Year Tesda Accredited")
                 ).exclude(enrollment_status="Graduated")
 
                 for student in year_2_students:
+                    student.level_type = "BUN"
+                    student.college_year = "2"
                     student.enrollment_status = "Graduated"
                     student.current_grade_level = "Graduated"
                     student.save()
@@ -1017,7 +1015,13 @@ class StudentViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"])
     def test_upload(self, request):
-        """Test endpoint to debug Excel uploads"""
+        """Test endpoint to debug Excel uploads — DEBUG only."""
+        if not settings.DEBUG:
+            return Response(
+                {"error": "Not available"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         file = request.FILES.get("file")
         if not file:
             return Response(

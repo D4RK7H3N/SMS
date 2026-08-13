@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react'
 import { configAPI } from '../services/api'
+import { storage } from '../services/storage'
 
 const SchoolConfigContext = createContext(null)
 
@@ -11,21 +12,23 @@ const DEFAULT_CONFIG = {
   logo: null,
 }
 
+function loadCachedConfig() {
+  try {
+    const cached = storage.getSync('schoolConfig')
+    return cached ? JSON.parse(cached) : DEFAULT_CONFIG
+  } catch {
+    return DEFAULT_CONFIG
+  }
+}
+
 export function SchoolConfigProvider({ children }) {
-  const [config, setConfig] = useState(() => {
-    try {
-      const cached = localStorage.getItem('schoolConfig')
-      return cached ? JSON.parse(cached) : DEFAULT_CONFIG
-    } catch {
-      return DEFAULT_CONFIG
-    }
-  })
+  const [config, setConfig] = useState(loadCachedConfig)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
   const [hasFetched, setHasFetched] = useState(false)
 
   const fetchConfig = useCallback(async () => {
-    const token = localStorage.getItem('authToken')
+    const token = await storage.get('authToken')
     if (!token) {
       setLoading(false)
       return
@@ -39,7 +42,7 @@ export function SchoolConfigProvider({ children }) {
       const data = await configAPI.getConfig()
       setConfig(data)
       setHasFetched(true)
-      localStorage.setItem('schoolConfig', JSON.stringify(data))
+      await storage.set('schoolConfig', JSON.stringify(data))
     } catch (err) {
       setError(err)
       console.warn('School config fetch failed, using cached values')
@@ -53,15 +56,17 @@ export function SchoolConfigProvider({ children }) {
   }, [])
 
   useEffect(() => {
-    const token = localStorage.getItem('authToken')
-    if (token && !hasFetched) {
-      fetchConfig()
-    }
+    ;(async () => {
+      const token = await storage.get('authToken')
+      if (token && !hasFetched) {
+        fetchConfig()
+      }
+    })()
   }, [fetchConfig, hasFetched])
 
-  const updateConfig = useCallback((newConfig) => {
+  const updateConfig = useCallback(async (newConfig) => {
     setConfig(newConfig)
-    localStorage.setItem('schoolConfig', JSON.stringify(newConfig))
+    await storage.set('schoolConfig', JSON.stringify(newConfig))
   }, [])
 
   const schoolName = config?.school_name || DEFAULT_CONFIG.school_name

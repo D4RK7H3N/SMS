@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import PageHeader from '../components/PageHeader'
 import ActionButton from '../components/ActionButton'
 import { studentsAPI, academicAPI, financeAPI } from '../services/api'
+import { storage } from '../services/storage'
 import { UserPlus, Search, CheckCircle, Clock, XCircle, Loader2, AlertCircle, Check, User, X, ChevronDown, Trash2, AlertTriangle } from 'lucide-react'
 
 const PENDING_KEY = 'pendingEnrollments'
@@ -14,7 +15,7 @@ const schoolYears = () => {
 
 function readPending() {
   try {
-    const raw = localStorage.getItem(PENDING_KEY)
+    const raw = storage.getSync(PENDING_KEY)
     const list = raw ? JSON.parse(raw) : []
     return Array.isArray(list) ? list : []
   } catch {
@@ -22,8 +23,8 @@ function readPending() {
   }
 }
 
-function writePending(list) {
-  try { localStorage.setItem(PENDING_KEY, JSON.stringify(list)) } catch {}
+async function writePending(list) {
+  try { await storage.set(PENDING_KEY, JSON.stringify(list)) } catch {}
 }
 
 export default function EnrollPage() {
@@ -61,7 +62,9 @@ export default function EnrollPage() {
   useEffect(() => { fetchReferenceData() }, [])
 
   useEffect(() => {
-    writePending(pendingEnrollments)
+    ;(async () => {
+      await writePending(pendingEnrollments)
+    })()
   }, [pendingEnrollments])
 
   const showToast = (message, type = 'success') => {
@@ -78,6 +81,14 @@ export default function EnrollPage() {
     setPendingEnrollments(prev => prev.filter(p => p.id !== id))
   }
 
+  const gradeFields = (gradeLevel) => {
+    if (gradeLevel === 'Grade 11') return { level_type: 'SHS', shs_grade: '11' }
+    if (gradeLevel === 'Grade 12') return { level_type: 'SHS', shs_grade: '12' }
+    if (gradeLevel === '1st Year Bundled') return { level_type: 'BUN', college_year: '1' }
+    if (gradeLevel === '2nd Year Bundled') return { level_type: 'BUN', college_year: '2' }
+    return {}
+  }
+
   const handleConfirmPending = async (entry) => {
     if (confirmingPending) return
     setConfirmingPending(true)
@@ -85,6 +96,7 @@ export default function EnrollPage() {
       if (entry.kind === 'new') {
         const studentPayload = {
           ...entry.student,
+          ...gradeFields(entry.enrollment.grade_level),
           date_of_birth: entry.student.date_of_birth || null,
           current_grade_level: entry.enrollment.grade_level,
           section: entry.enrollment.section,
@@ -107,6 +119,7 @@ export default function EnrollPage() {
         showToast(`${entry.student.first_name} ${entry.student.last_name} confirmed and enrolled`)
       } else if (entry.kind === 'existing' && entry.studentId) {
         await studentsAPI.patch(entry.studentId, {
+          ...gradeFields(entry.enrollment.grade_level),
           current_grade_level: entry.enrollment.grade_level,
           section: entry.enrollment.section,
           track_strand: entry.enrollment.track_strand,
@@ -399,9 +412,12 @@ export default function EnrollPage() {
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-gray-500 mb-1">Track / Strand</label>
-                      <input type="text" placeholder="e.g. STEM, ABM" value={enrollForm.track_strand}
+                      <select value={enrollForm.track_strand}
                         onChange={(e) => setEnrollForm({ ...enrollForm, track_strand: e.target.value })}
-                        className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900" />
+                        className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900">
+                        <option value="">Select track</option>
+                        {tracks.map(t => <option key={t.id} value={t.name}>{t.name}</option>)}
+                      </select>
                     </div>
                   </div>
                   <div>
@@ -550,9 +566,12 @@ export default function EnrollPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-gray-500 mb-1">Track / Strand</label>
-                    <input type="text" placeholder="e.g. STEM, ABM" value={enrollForm.track_strand}
+                    <select value={enrollForm.track_strand}
                       onChange={(e) => setEnrollForm({ ...enrollForm, track_strand: e.target.value })}
-                      className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900" />
+                      className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900">
+                      <option value="">Select track</option>
+                      {tracks.map(t => <option key={t.id} value={t.name}>{t.name}</option>)}
+                    </select>
                   </div>
                 </div>
                 <div>
@@ -672,7 +691,7 @@ export default function EnrollPage() {
       </div>
 
       {toast && (
-        <div className={`fixed bottom-6 right-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'}`}>
+        <div className={`fixed bottom-6 left-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'}`}>
           {toast.type === 'error' ? <AlertCircle size={16} /> : <Check size={16} />}
           {toast.message}
         </div>

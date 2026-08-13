@@ -175,14 +175,19 @@ CREATE TABLE IF NOT EXISTS sequences (
 
 -- ============================================================================
 -- SEED DATA: Default admin user
--- Password: admin123 (PBKDF2-SHA256, 100k iterations, random salt)
--- WARNING: Change immediately after first login
--- ============================================================================
--- The pbkdf2 hash below is computed with:
+-- WARNING: Generate a real PBKDF2 hash BEFORE applying this schema.
+--
+-- The hash format is: salt_hex:hash_hex
 --   algorithm: PBKDF2-SHA256
 --   iterations: 100000
 --   salt: 16 random bytes (hex)
 --   dkLen: 32 bytes (64 hex chars)
--- Format: salt_hex:hash_hex
-INSERT OR IGNORE INTO users (username, password_hash, role, full_name)
-VALUES ('admin', 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6:a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3', 'admin', 'System Administrator');
+--
+-- To generate a real hash, run the Worker project's hashPassword() once:
+--   node -e "const {hashPassword} = require('./src/auth.js'); hashPassword('admin123').then(console.log)"
+-- Then replace the placeholder below with the output.
+--
+-- Example (replace with your real hash):
+-- INSERT OR IGNORE INTO users (username, password_hash, role, full_name)
+-- VALUES ('admin', 'REAL_HASH_HERE', 'admin', 'System Administrator');
+-- ============================================================================

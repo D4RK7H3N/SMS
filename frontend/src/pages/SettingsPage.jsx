@@ -3,6 +3,7 @@ import PageHeader from '../components/PageHeader'
 import ActionButton from '../components/ActionButton'
 import { useSchoolConfig } from '../contexts/SchoolConfigContext'
 import { authAPI } from '../services/api'
+import { storage } from '../services/storage'
 import {
   Monitor,
   Bell,
@@ -44,7 +45,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     try {
-      const savedNotifications = localStorage.getItem('notificationSettings')
+      const savedNotifications = storage.getSync('notificationSettings')
       if (savedNotifications) {
         setNotifications(JSON.parse(savedNotifications))
       }
@@ -60,23 +61,23 @@ export default function SettingsPage() {
     }).catch(() => {})
   }, [])
 
-  const handleToggleNotification = (key) => {
+  const handleToggleNotification = async (key) => {
     const updated = { ...notifications, [key]: !notifications[key] }
     setNotifications(updated)
-    localStorage.setItem('notificationSettings', JSON.stringify(updated))
+    await storage.set('notificationSettings', JSON.stringify(updated))
     showToast('Notification settings updated')
   }
 
-  const handleClearCache = () => {
+  const handleClearCache = async () => {
     setClearing(true)
     try {
       const keepKeys = ['authToken', 'user', 'theme', 'notificationSettings']
-      const allKeys = Object.keys(localStorage)
-      allKeys.forEach(key => {
+      const allKeys = await storage.keys()
+      for (const key of allKeys) {
         if (!keepKeys.includes(key)) {
-          localStorage.removeItem(key)
+          await storage.remove(key)
         }
-      })
+      }
       showToast('Cache cleared successfully')
     } catch (err) {
       showToast('Failed to clear cache', 'error')
@@ -93,7 +94,7 @@ export default function SettingsPage() {
         exported_at: new Date().toISOString(),
         school_name: schoolName,
         app_version: appVersion,
-        settings: (() => { try { return JSON.parse(localStorage.getItem('schoolConfig') || '{}') } catch { return {} } })(),
+        settings: (() => { try { return JSON.parse(storage.getSync('schoolConfig') || '{}') } catch { return {} } })(),
         notifications: notifications
       }
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
@@ -321,7 +322,7 @@ export default function SettingsPage() {
       </div>
 
       {toast && (
-        <div className={`fixed bottom-6 right-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'}`}>
+        <div className={`fixed bottom-6 left-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'}`}>
           {toast.type === 'error' ? <AlertTriangle size={16} /> : <Check size={16} />}
           {toast.message}
         </div>
