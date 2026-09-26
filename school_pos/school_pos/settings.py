@@ -5,6 +5,11 @@ from pathlib import Path
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Load environment variables from .env (SECRET_KEY, DB_*, etc.)
+from dotenv import load_dotenv  # noqa: E402
+
+load_dotenv(BASE_DIR / ".env")
+
 
 # ============================================================================
 # AUTO-DETECT LOCAL IP ADDRESS
@@ -44,6 +49,7 @@ SUBNET = (
 
 ALLOWED_HOSTS = [
     SERVER_IP,
+    "gw.darkzhub.asia",
     "sms2-api.darkzhub.asia",
     "www.darkzhub.asia",
     "localhost",
@@ -202,9 +208,6 @@ WSGI_APPLICATION = "school_pos.wsgi.application"
 # ============================================================================
 # DATABASE CONFIGURATION
 # ============================================================================
-import dj_database_url
-
-# Default database configuration for local development
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
@@ -215,14 +218,6 @@ DATABASES = {
         "PORT": os.getenv("DB_PORT", "5432"),
     }
 }
-
-# Override with DATABASE_URL if provided (for Render deployment)
-if os.getenv("DATABASE_URL"):
-    DATABASES["default"] = dj_database_url.parse(
-        os.getenv("DATABASE_URL"),
-        conn_max_age=600,
-        conn_health_checks=True,
-    )
 
 # Password validation
 AUTH_PASSWORD_VALIDATORS = [
@@ -298,6 +293,7 @@ CORS_ALLOW_CREDENTIALS = True
 
 CORS_ALLOWED_ORIGINS = [
     "https://sms2-api.darkzhub.asia",
+    "https://gw.darkzhub.asia",
     "http://localhost:5173",
     "http://localhost:8000",
     "https://grafting-demote-cruelly.ngrok-free.dev",
@@ -331,6 +327,7 @@ CSRF_COOKIE_HTTPONLY = False  # JavaScript needs to access it
 
 CSRF_TRUSTED_ORIGINS = [
     "https://sms2-api.darkzhub.asia",
+    "https://gw.darkzhub.asia",
     f"http://{SERVER_IP}:8000",
     f"http://{SERVER_IP}:80",
     f"http://{SERVER_IP}:3000",
