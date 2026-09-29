@@ -39,3 +39,8 @@ electron-dist/
 
 # Installer builds
 updates/
+
+# Agent skills/tooling
+.agents/
+.claude/
+skills-lock.json
