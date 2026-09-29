@@ -174,7 +174,7 @@ class StudentSerializer(serializers.ModelSerializer):
     )
     date_of_birth = serializers.DateField(
         required=False, allow_null=True
-    )  # allow_null=True handles frontend sending null for empty DOB
+    )
 
     class Meta:
         model = Student
@@ -565,6 +565,11 @@ class StudentSerializer(serializers.ModelSerializer):
 
 
 class StudentDetailSerializer(serializers.ModelSerializer):
+    student_id = serializers.CharField(source="lrn", read_only=True)
+    phone = serializers.CharField(source="contact_number", read_only=True)
+    guardian_phone = serializers.CharField(source="guardian_contact", read_only=True)
+    enrollment_date = serializers.DateField(source="date_of_enrollment", read_only=True)
+
     class Meta:
         model = Student
         fields = [
@@ -577,15 +582,14 @@ class StudentDetailSerializer(serializers.ModelSerializer):
             "course", "course_fk",
             "guardian_name", "guardian_phone", "guardian_contact",
             "guardian_address", "guardian_occupation", "guardian_relationship",
-            "emergency_contact_name", "emergency_contact_number",
-            "emergency_contact_relationship",
-            "medical_conditions", "health_concerns", "health_insurance",
+            "emergency_contact",
+            "medical_conditions", "health_insurance",
             "preferred_hospital", "immunization_records",
             "form_137_submitted", "psa_submitted", "good_moral_submitted",
             "report_card_submitted", "photos_submitted",
             "previous_school", "is_als_graduate", "last_grade_completed",
             "scholarship_discount", "custom_tuition_fee", "tuition_balance",
-            "academic_records", "extracurricular", "notes",
+            "academic_records", "extracurricular",
             "date_of_enrollment", "enrollment_date", "updated_at",
         ]
 

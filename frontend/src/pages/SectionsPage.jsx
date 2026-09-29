@@ -1,13 +1,15 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import PageHeader from '../components/PageHeader'
 import ActionButton from '../components/ActionButton'
-import { Search, Plus, Loader2, X, Users, BookOpen, Layers, LayoutGrid, Printer, Edit, Trash2, AlertCircle, Check } from 'lucide-react'
+import { Search, Plus, Loader2, X, Users, BookOpen, Layers, LayoutGrid, Printer, Edit, Trash2, AlertCircle, Check, FileSpreadsheet } from 'lucide-react'
 import { useReactToPrint } from 'react-to-print'
+import * as XLSX from 'xlsx'
 import { academicAPI, studentsAPI } from '../services/api'
 import StudentSectionReport from '../components/StudentSectionReport'
 
 export default function SectionsPage() {
   const [students, setStudents] = useState([])
+  const [sectionsList, setSectionsList] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [toast, setToast] = useState(null)
@@ -50,9 +52,12 @@ export default function SectionsPage() {
   const fetchData = async () => {
     try {
       setLoading(true)
-      const data = await studentsAPI.getAll()
-      const list = data.results || data || []
-      setStudents(list)
+      const [studentsData, sectionsData] = await Promise.all([
+        studentsAPI.getAll(),
+        academicAPI.getSections().catch(() => []),
+      ])
+      setStudents(studentsData.results || studentsData || [])
+      setSectionsList(Array.isArray(sectionsData) ? sectionsData : sectionsData.results || [])
     } catch (err) {
       console.error('Error fetching students:', err)
     } finally {
@@ -61,39 +66,49 @@ export default function SectionsPage() {
   }
 
   const groupedSections = useMemo(() => {
-    if (!students.length) return []
+    // Sections shown from the Section table; students are grouped into them by name.
+    const groups = sectionsList.map(sec => ({
+      id: sec.id,
+      section: sec.name,
+      track_strand: '',
+      level_type: sec.level_type || '',
+      grade: sec.grade_year || '',
+      students: [],
+      source: 'table',
+    }))
 
-    const groups = {}
+    const byName = new Map(groups.map(g => [String(g.section).trim().toLowerCase(), g]))
     const unassignedStudents = []
 
     students.forEach(s => {
-      if (!s.section && !s.current_grade_level && !s.grade) {
-        unassignedStudents.push(s)
-        return
-      }
       if (!s.section) {
         unassignedStudents.push(s)
         return
       }
-
+      const key = String(s.section).trim().toLowerCase()
       const trackStrandInfo = s.strand_name || s.track_strand || s.strand || ''
-      const key = `${s.section}-${trackStrandInfo || 'No Strand'}`
-
-      if (!groups[key]) {
-        groups[key] = {
+      let g = byName.get(key)
+      if (!g) {
+        // Student belongs to a section not in the Section table — surface it as a card
+        g = {
+          id: `derived-${s.section}-${trackStrandInfo}`,
           section: s.section,
           track_strand: trackStrandInfo,
           level_type: s.level_type || '',
           grade: s.current_grade_level || s.grade || '',
           students: [],
+          source: 'derived',
         }
+        groups.push(g)
+        byName.set(key, g)
       }
-      groups[key].students.push(s)
+      if (!g.grade && (s.current_grade_level || s.grade)) {
+        g.grade = s.current_grade_level || s.grade
+      }
+      g.students.push(s)
     })
 
-    const sorted = Object.values(groups).sort((a, b) =>
-      (a.section || '').toLowerCase().localeCompare((b.section || '').toLowerCase())
-    )
+    const sorted = groups.sort((a, b) => (a.section || '').toLowerCase().localeCompare((b.section || '').toLowerCase()))
 
     if (unassignedStudents.length > 0) {
       sorted.push({
@@ -107,7 +122,7 @@ export default function SectionsPage() {
     }
 
     return sorted
-  }, [students])
+  }, [students, sectionsList])
 
   const filteredSections = useMemo(() => {
     if (!search) return groupedSections
@@ -138,13 +153,23 @@ export default function SectionsPage() {
 
   const handleSave = async () => {
     if (saving) return
+    if (!addForm.name.trim()) { showToast('Section name is required', 'error'); return }
     setSaving(true)
     try {
-      await academicAPI.createSection(addForm)
+      // Backend Section model: name, level_type (SHS/BUN), grade_year
+      const gradeMap = {
+        'Grade 11': { level_type: 'SHS', grade_year: 'Grade 11' },
+        'Grade 12': { level_type: 'SHS', grade_year: 'Grade 12' },
+        '1st Year Bundled': { level_type: 'BUN', grade_year: '1st Year' },
+        '2nd Year Bundled': { level_type: 'BUN', grade_year: '2nd Year' },
+      }
+      const payload = { name: addForm.name.trim(), ...(gradeMap[addForm.grade_level] || {}), is_active: true }
+      await academicAPI.createSection(payload)
       handleCloseModal()
       showToast('Section created successfully')
+      await fetchData()
     } catch (err) {
-      showToast('Failed to add section', 'error')
+      showToast(err?.response?.data?.detail || err?.response?.data?.name?.[0] || 'Failed to add section', 'error')
     } finally {
       setSaving(false)
     }
@@ -199,6 +224,35 @@ export default function SectionsPage() {
       strand: sectionData.track_strand,
     })
     setPrintDialog(true)
+  }
+
+  const handleExportExcel = (sectionData) => {
+    const sorted = [...sectionData.students].sort((a, b) =>
+      (a.last_name || '').localeCompare(b.last_name || '')
+    )
+    const gradeYear = (s) => {
+      if (s.level_type === 'SHS') return s.shs_grade ? `Grade ${s.shs_grade}` : 'SHS'
+      if (s.level_type === 'BUN' || s.level_type === 'COL') {
+        const ym = { '1': '1st Year', '2': '2nd Year' }
+        return ym[s.college_year] || s.year_level || ''
+      }
+      return s.current_grade_level || s.grade || ''
+    }
+    const rows = sorted.map((s, i) => ({
+      'No.': i + 1,
+      'LRN': s.lrn || '',
+      'Full Name': `${s.last_name || ''}, ${s.first_name || ''} ${s.middle_name ? s.middle_name.charAt(0) + '.' : ''}`.trim(),
+      'Gender': s.gender || '',
+      'Grade/Year': gradeYear(s),
+      'Track/Strand': s.track_strand || s.strand_name || s.strand || '',
+      'Section': s.section || sectionData.section || '',
+    }))
+    const ws = XLSX.utils.json_to_sheet(rows)
+    ws['!cols'] = [{ wch: 5 }, { wch: 14 }, { wch: 32 }, { wch: 8 }, { wch: 12 }, { wch: 22 }, { wch: 16 }]
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, (String(sectionData.section).slice(0, 28) || 'Section'))
+    XLSX.writeFile(wb, `${String(sectionData.section || 'section').replace(/[\\/:*?"<>|]/g, '_')}_students_${new Date().toISOString().split('T')[0]}.xlsx`)
+    showToast('Section list exported to Excel')
   }
 
   const levelTypeColor = (type) => {
@@ -390,6 +444,10 @@ export default function SectionsPage() {
             </div>
             <div className="shrink-0 px-6 py-4 border-t border-gray-100 flex justify-between items-center">
               <div className="flex gap-2">
+                <button onClick={() => handleExportExcel(selectedSectionData)}
+                  className="px-4 py-2.5 text-sm font-medium text-white bg-green-600 hover:bg-green-700 rounded-xl transition-colors flex items-center gap-2">
+                  <FileSpreadsheet size={16} /> Export Excel
+                </button>
                 <button onClick={() => { setSectionViewDialog(false); handlePrintSection(selectedSectionData) }}
                   className="px-4 py-2.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-xl transition-colors flex items-center gap-2">
                   <Printer size={16} /> Print Section List
@@ -505,7 +563,7 @@ export default function SectionsPage() {
       )}
 
       {toast && (
-        <div className={`fixed bottom-6 right-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'}`}>
+        <div className={`fixed bottom-6 left-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'}`}>
           {toast.type === 'error' ? <AlertCircle size={16} /> : <Check size={16} />}
           {toast.message}
         </div>

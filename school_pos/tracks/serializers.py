@@ -31,6 +31,7 @@ class TrackSerializer(serializers.ModelSerializer):
 
     strands = StrandSerializer(many=True, read_only=True)
     strand_count = serializers.SerializerMethodField()
+    student_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Track
@@ -43,6 +44,7 @@ class TrackSerializer(serializers.ModelSerializer):
             "is_active",
             "strands",
             "strand_count",
+            "student_count",
             "created_at",
             "updated_at",
         ]
@@ -50,13 +52,23 @@ class TrackSerializer(serializers.ModelSerializer):
     def get_strand_count(self, obj):
         return obj.strands.filter(is_active=True).count()
 
+    def get_student_count(self, obj):
+        from students.models import Student
+        return Student.objects.filter(strand__track=obj).count()
+
 
 class TrackListSerializer(serializers.ModelSerializer):
     """Simplified serializer for track lists/dropdowns"""
 
+    student_count = serializers.SerializerMethodField()
+
     class Meta:
         model = Track
-        fields = ["id", "name", "code", "level_type", "is_active"]
+        fields = ["id", "name", "code", "level_type", "is_active", "student_count"]
+
+    def get_student_count(self, obj):
+        from students.models import Student
+        return Student.objects.filter(strand__track=obj).count()
 
 
 class StrandListSerializer(serializers.ModelSerializer):

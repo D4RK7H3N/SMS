@@ -12,6 +12,14 @@ const ITEMS_PER_PAGE = 10
 const gradeLevels = ['Grade 11', 'Grade 12', '1st Year Bundled', '2nd Year Bundled']
 const dropoutReasons = ['Financial', 'Personal', 'Academic', 'Health', 'Other']
 const dropoutStatuses = ['confirmed', 'pending_reinstatement', 'reinstated']
+const formatGradeLevel = (grade) => {
+  if (!grade) return 'N/A'
+  if (grade === 'Grade 11') return '11'
+  if (grade === 'Grade 12') return '12'
+  if (grade === '1st Year Tesda Accredited' || grade === '1st Year Bundled') return 'BUN-1st'
+  if (grade === '2nd Year Tesda Accredited' || grade === '2nd Year Bundled') return 'BUN-2nd'
+  return grade
+}
 const schoolYears = () => {
   const current = new Date().getFullYear()
   return [`${current}-${current + 1}`, `${current - 1}-${current}`, `${current - 2}-${current - 1}`]
@@ -103,7 +111,12 @@ export default function DropoutsPage() {
         (d.lrn || '').toLowerCase().includes(q)
       )
     }
-    if (selectedGrade) filtered = filtered.filter(d => d.current_grade_level === selectedGrade || d.grade === selectedGrade)
+    if (selectedGrade) {
+      const aliases = [selectedGrade]
+      if (selectedGrade === '1st Year Bundled') aliases.push('1st Year Tesda Accredited')
+      if (selectedGrade === '2nd Year Bundled') aliases.push('2nd Year Tesda Accredited')
+      filtered = filtered.filter(d => aliases.includes(d.current_grade_level) || aliases.includes(d.grade))
+    }
     if (selectedReason !== 'all') filtered = filtered.filter(d => d.dropout_reason === selectedReason)
     if (selectedStatus !== 'all') filtered = filtered.filter(d => d.dropout_status === selectedStatus)
     if (selectedYear !== 'all') filtered = filtered.filter(d => d.school_year === selectedYear)
@@ -275,7 +288,7 @@ export default function DropoutsPage() {
     const rows = filteredDropouts.map(d => [
       d.lrn || 'N/A',
       `${d.first_name || ''} ${d.last_name || ''}`.trim(),
-      d.current_grade_level || d.grade || 'N/A',
+      formatGradeLevel(d.current_grade_level || d.grade),
       d.section || 'N/A',
       d.dropout_date ? new Date(d.dropout_date).toLocaleDateString() : 'N/A',
       d.dropout_reason || 'N/A',
@@ -438,7 +451,7 @@ export default function DropoutsPage() {
                         </div>
                       </td>
                       <td className="px-4 py-3.5 hidden sm:table-cell text-gray-600">
-                        {record.current_grade_level || record.grade || 'N/A'} - {record.section || 'N/A'}
+                        {formatGradeLevel(record.current_grade_level || record.grade)} - {record.section || 'N/A'}
                       </td>
                       <td className="px-4 py-3.5 hidden md:table-cell text-gray-500">
                         {record.dropout_date ? new Date(record.dropout_date).toLocaleDateString() : 'N/A'}
@@ -541,7 +554,7 @@ export default function DropoutsPage() {
                             <button key={s.id} onClick={() => handleSelectStudent(s)}
                               className="w-full text-left px-3 py-2.5 hover:bg-gray-50 border-b border-gray-50 last:border-0">
                               <p className="font-medium text-gray-800 text-sm">{s.first_name} {s.last_name}</p>
-                              <p className="text-xs text-gray-400">LRN: {s.lrn || 'N/A'} · {s.current_grade_level || s.grade || 'No grade'}</p>
+                              <p className="text-xs text-gray-400">LRN: {s.lrn || 'N/A'} · {formatGradeLevel(s.current_grade_level || s.grade)}</p>
                             </button>
                           ))
                         )}
@@ -643,7 +656,7 @@ export default function DropoutsPage() {
               <div className="space-y-3 mb-6">
                 <div className="flex items-center justify-between py-2 border-b border-gray-100">
                   <span className="text-sm text-gray-500 flex items-center gap-2"><BookOpen size={13} /> Grade / Section</span>
-                  <span className="text-sm font-medium text-gray-800">{viewingRecord.current_grade_level || viewingRecord.grade || 'N/A'} - {viewingRecord.section || 'N/A'}</span>
+                  <span className="text-sm font-medium text-gray-800">{formatGradeLevel(viewingRecord.current_grade_level || viewingRecord.grade)} - {viewingRecord.section || 'N/A'}</span>
                 </div>
                 <div className="flex items-center justify-between py-2 border-b border-gray-100">
                   <span className="text-sm text-gray-500 flex items-center gap-2"><Calendar size={13} /> Dropout Date</span>
@@ -732,7 +745,7 @@ export default function DropoutsPage() {
       )}
 
       {toast && (
-        <div className={`fixed bottom-6 right-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'}`}>
+        <div className={`fixed bottom-6 left-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'}`}>
           {toast.type === 'error' ? <AlertTriangle size={16} /> : <Check size={16} />}
           {toast.message}
         </div>

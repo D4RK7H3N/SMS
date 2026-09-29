@@ -40,6 +40,8 @@ class SchoolConfigurationSerializer(serializers.ModelSerializer):
             'facebook_url',
             'twitter_url',
             'instagram_url',
+            'maintenance_mode',
+            'maintenance_message',
             'contact_info',
             'updated_at'
         ]
@@ -88,4 +90,6 @@ class SchoolConfigurationUpdateSerializer(serializers.ModelSerializer):
             'facebook_url',
             'twitter_url',
             'instagram_url',
+            'maintenance_mode',
+            'maintenance_message',
         ]

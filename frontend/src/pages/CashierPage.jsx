@@ -741,18 +741,28 @@ export default function CashierPage() {
 
             <div className="p-5 bg-gray-50/50">
               <div ref={receiptRef} className="print-receipt receipt-paper bg-white mx-auto p-4 shadow-sm" style={{ width: '80mm', fontFamily: 'monospace' }}>
-                <div className="text-center pb-2 mb-2" style={{ borderBottom: '1px dashed #000' }}>
-                  <strong style={{ fontSize: '12px' }}>{config?.school_name?.toUpperCase() || 'MANAGEMENT SYSTEM'}</strong>
-                  <p style={{ fontSize: '9px', margin: '1px 0' }}>{config ? [config.address_line1, config.city, config.province].filter(Boolean).join(', ') : 'Manila, Philippines'}</p>
-                  <p style={{ fontSize: '9px', margin: '1px 0' }}>{config?.phone_number || '(02) 123-4567'}</p>
+                <div style={{ borderBottom: '1px dashed #000', paddingBottom: '2px', marginBottom: '2px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'center', gap: '6px' }}>
+                    <img src={config?.logo_url || config?.logo || ''} alt="" style={{ width: 36, height: 36, objectFit: 'contain' }}
+                      onError={(e) => { e.currentTarget.style.display = 'none' }} />
+                    <div style={{ textAlign: 'left' }}>
+                      <strong style={{ fontSize: '11px' }}>{config?.school_name?.toUpperCase() || 'USAT COLLEGE SAGAY CITY INC.'}</strong>
+                      <p style={{ fontSize: '8px', margin: '1px 0' }}>{config?.address_line1 ? [config.address_line1, config.city, config.province].filter(Boolean).join(', ') : 'National Highway, Pob 1, Sagay City, Neg, Occ.'}</p>
+                      <p style={{ fontSize: '8px', margin: '1px 0' }}>
+                        {config?.phone_number || config?.email
+                          ? [config?.phone_number && `Tel. No. ${config.phone_number}`, config?.email && `Email ${config.email}`].filter(Boolean).join(' / ')
+                          : 'Tel. No. 034-722-8905 / Email usat1985@yahoo.com'}
+                      </p>
+                    </div>
+                  </div>
                 </div>
                 <div className="text-center py-1 mb-2" style={{ borderBottom: '1px dashed #000' }}>
                   <strong style={{ fontSize: '11px' }}>OFFICIAL RECEIPT</strong>
                 </div>
                 <div style={{ fontSize: '10px', padding: '2px 0', borderBottom: '1px dashed #000', marginBottom: '4px' }}>
                   <div className="flex justify-between"><span>Receipt No.:</span><span>{selectedTransaction.receiptNo || selectedTransaction.reference_number || selectedTransaction.reference_no || `#${selectedTransaction.id}`}</span></div>
-                  <div className="flex justify-between"><span>Date:</span><span>{new Date(selectedTransaction.created_at || Date.now()).toLocaleDateString('en-PH')}</span></div>
-                  <div className="flex justify-between"><span>Time:</span><span>{new Date(selectedTransaction.created_at || Date.now()).toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' })}</span></div>
+                  <div className="flex justify-between"><span>Date:</span><span>{new Date(selectedTransaction.created_at || Date.now()).toLocaleDateString('en-PH')} {new Date(selectedTransaction.created_at || Date.now()).toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' })}</span></div>
+                  <div className="flex justify-between"><span>Assisted By:</span><span>{(() => { try { const u = JSON.parse(storage.getSync('user') || 'null'); return [u?.firstName, u?.lastName].filter(Boolean).join(' ') || u?.username || 'Cashier' } catch { return 'Cashier' } })()}</span></div>
                 </div>
                 <div style={{ borderBottom: '1px dashed #000', padding: '3px 0', margin: '3px 0', fontSize: '10px' }}>
                   <div className="flex justify-between"><span>Payer:</span><span>{selectedTransaction.payerName || selectedTransaction.studentName || selectedTransaction.student_name || 'N/A'}</span></div>

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useSchoolConfig } from '../contexts/SchoolConfigContext'
 import { authAPI } from '../services/api'
+import { storage } from '../services/storage'
 import { useNotification } from '../context/NotificationContext'
 import { LogIn, Eye, EyeOff, AlertCircle, GraduationCap } from 'lucide-react'
 
@@ -64,7 +65,7 @@ export default function LoginPage() {
           avatar: profileData.avatar || result.user.avatar,
           hasSeenOnboarding: profileData.has_seen_onboarding ?? result.user.hasSeenOnboarding,
         }
-        localStorage.setItem('user', JSON.stringify(enriched))
+        await storage.set('user', JSON.stringify(enriched))
       } catch (e) {
         // Profile fetch is optional
       }

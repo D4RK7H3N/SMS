@@ -169,14 +169,33 @@ export default function ToursPage() {
     try {
       const sectionId = parseInt(selectedStudentForEnrollment)
       const selectedSection = sections.find(s => String(s.id) === String(sectionId))
-      const sectionStudents = students.filter(s =>
-        String(s.section_id) === String(sectionId) ||
-        String(s.section) === String(sectionId) ||
-        (selectedSection && (s.grade_level === selectedSection.grade_level || s.section_name === selectedSection.name))
-      )
-      
+
+      // Match students by section NAME (student.section stores the name string)
+      // and by grade level matching the tour's grade level
+      const tourGrade = selectedTour.grade_level || ''
+      const isSHS = tourGrade.includes('SHS') || tourGrade.includes('Grade')
+      const gradeNum = tourGrade.match(/(\d+)/)?.[1] || ''
+
+      const sectionStudents = students.filter(s => {
+        const sectionMatch =
+          String(s.section || '').trim().toLowerCase() === String(selectedSection?.name || '').trim().toLowerCase() ||
+          String(s.section_id || '') === String(sectionId)
+        if (!sectionMatch) return false
+
+        // Grade check against the tour's grade level
+        if (isSHS && gradeNum) {
+          return String(s.shs_grade) === gradeNum ||
+            (s.current_grade_level || s.grade || '').toString().includes(`Grade ${gradeNum}`)
+        }
+        if (tourGrade.includes('Bundled') || tourGrade.includes('Year')) {
+          return String(s.college_year) === gradeNum ||
+            (s.current_grade_level || '').includes(`${gradeNum === '1' ? '1st' : '2nd'} Year`)
+        }
+        return true
+      })
+
       if (sectionStudents.length === 0) {
-        showToast('No students found in this section', 'error')
+        showToast(`No ${gradeNum ? `Grade ${gradeNum}` : ''} students found in section "${selectedSection?.name || 'selected'}"`, 'error')
         setEnrollingStudent(false)
         return
       }
@@ -286,6 +305,29 @@ export default function ToursPage() {
       return name.includes(q) || (s.lrn || '').toLowerCase().includes(q) || (s.username || '').toLowerCase().includes(q)
     })
   }, [students, enrolledStudents, studentSearch])
+
+  const tourMatchingSections = useMemo(() => {
+    if (!selectedTour) return sections
+    const tourGrade = selectedTour.grade_level || ''
+    const gradeNum = tourGrade.match(/(\d+)/)?.[1] || ''
+    const isSHS = tourGrade.includes('SHS') || tourGrade.includes('Grade')
+    const isBundled = tourGrade.includes('Bundled') || tourGrade.includes('Tesda')
+    return sections.filter(s => {
+      const gy = String(s.grade_year || '').toLowerCase()
+      const lt = String(s.level_type || '').toUpperCase()
+      if (isBundled) {
+        if (lt && !['BUN', 'COL', 'ALL'].includes(lt)) return false
+        if (gy && gradeNum) return gy.includes(`${gradeNum === '1' ? '1st' : '2nd'} year`) || gy.includes(`year ${gradeNum}`)
+        return true
+      }
+      if (isSHS) {
+        if (lt && !['SHS', 'ALL'].includes(lt)) return false
+        if (gy && gradeNum) return gy.includes(`grade ${gradeNum}`)
+        return true
+      }
+      return true
+    })
+  }, [sections, selectedTour])
 
   const filteredTours = useMemo(() => {
     if (!search) return tours
@@ -884,8 +926,8 @@ export default function ToursPage() {
                         className="flex-1 px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white text-gray-900"
                       >
                         <option value="">Select a section...</option>
-                        {sections.map(sec => (
-                          <option key={sec.id} value={sec.id}>{sec.name} - {sec.track || sec.grade_level || ''}</option>
+                        {tourMatchingSections.map(sec => (
+                          <option key={sec.id} value={sec.id}>{sec.name}{sec.grade_year ? ` (${sec.grade_year})` : ''}{sec.level_type ? ` - ${sec.level_type}` : ''}</option>
                         ))}
                       </select>
                       <button
@@ -993,7 +1035,7 @@ export default function ToursPage() {
       />
 
       {toast && (
-        <div className={`fixed bottom-6 right-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'}`}>
+        <div className={`fixed bottom-6 left-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'}`}>
           {toast.type === 'error' ? <AlertTriangle size={16} /> : <Check size={16} />}
           {toast.message}
        </div>

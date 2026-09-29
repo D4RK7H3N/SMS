@@ -108,6 +108,16 @@ class SchoolConfiguration(models.Model):
     twitter_url = models.URLField(blank=True, null=True)
     instagram_url = models.URLField(blank=True, null=True)
 
+    maintenance_mode = models.BooleanField(
+        default=False,
+        help_text="When enabled, an announcement banner is shown to all logged-in users"
+    )
+    maintenance_message = models.TextField(
+        blank=True,
+        null=True,
+        help_text="Message shown to users while maintenance mode is on"
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
