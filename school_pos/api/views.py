@@ -2568,8 +2568,8 @@ class TourEnrollmentViewSet(viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         """Enroll a student in a tour"""
-        tour_id = request.data.get("tour_id")
-        student_id = request.data.get("student_id")
+        tour_id = request.data.get("tour_id") or request.data.get("tour")
+        student_id = request.data.get("student_id") or request.data.get("student")
 
         if not tour_id or not student_id:
             return Response(
