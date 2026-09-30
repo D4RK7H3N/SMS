@@ -184,13 +184,13 @@ export default function EnrollPage() {
   const fetchReferenceData = async () => {
     try {
       setLoading(true)
-      const [sectionsData, tracksData, coursesData] = await Promise.all([
+      const [sectionsData, strandsData, coursesData] = await Promise.all([
         academicAPI.getSections().catch(() => []),
-        academicAPI.getTracks().catch(() => []),
+        academicAPI.getStrands().catch(() => []),
         academicAPI.getCourses().catch(() => [])
       ])
       setSections(Array.isArray(sectionsData) ? sectionsData : sectionsData.results || [])
-      setTracks(Array.isArray(tracksData) ? tracksData : tracksData.results || [])
+      setTracks(Array.isArray(strandsData) ? strandsData : strandsData.results || [])
       setCourses(Array.isArray(coursesData) ? coursesData : coursesData.results || [])
     } catch (err) {
       console.error('Error fetching reference data:', err)
@@ -419,7 +419,7 @@ export default function EnrollPage() {
                         onChange={(e) => setEnrollForm({ ...enrollForm, track_strand: e.target.value })}
                         className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900">
                         <option value="">Select track</option>
-                        {tracks.map(t => <option key={t.id} value={t.name}>{t.name}</option>)}
+                        {tracks.map(t => <option key={t.id} value={t.full_name || t.name}>{t.full_name || t.name}</option>)}
                       </select>
                     </div>
                   </div>
@@ -584,7 +584,7 @@ export default function EnrollPage() {
                       onChange={(e) => setEnrollForm({ ...enrollForm, track_strand: e.target.value })}
                       className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900">
                       <option value="">Select track</option>
-                      {tracks.map(t => <option key={t.id} value={t.name}>{t.name}</option>)}
+                      {tracks.map(t => <option key={t.id} value={t.full_name || t.name}>{t.full_name || t.name}</option>)}
                     </select>
                   </div>
                 </div>

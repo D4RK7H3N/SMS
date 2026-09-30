@@ -308,23 +308,22 @@ export default function TuitionPage() {
       }
       let result
       try {
+        // editingRecord.id is the student_id (records list is student-aggregated),
+        // so always resolve the real tuition payment id first
         const existing = await financeAPI.getTuitionByStudent(parseInt(tuitionForm.student_id))
         const same = Array.isArray(existing)
           ? existing.find(r => r.school_year === tuitionForm.school_year)
           : (existing.results || []).find(r => r.school_year === tuitionForm.school_year)
-        if (editingRecord && editingRecord.id) {
-          result = await financeAPI.updateTuition(editingRecord.id, payload)
-        } else if (same && same.id) {
+        if (same && same.id) {
           result = await financeAPI.updateTuition(same.id, payload)
         } else {
+          // No payment row yet — create in initial-setup mode (total_tuition + amount_paid)
           result = await financeAPI.createTuition(payload)
         }
       } catch (lookupErr) {
-        if (editingRecord && editingRecord.id) {
-          result = await financeAPI.updateTuition(editingRecord.id, payload)
-        } else {
-          result = await financeAPI.createTuition(payload)
-        }
+        result = editingRecord
+          ? await financeAPI.createTuition(payload)
+          : await financeAPI.createTuition(payload)
       }
       if (result?.reference_number) {
         setReceiptData({
@@ -1238,13 +1237,26 @@ export default function TuitionPage() {
                 </button>
               </div>
             </div>
-            <div ref={receiptRef} className="p-6 sm:p-8 receipt-content">
-              <div className="text-center mb-6 border-b-2 border-gray-200 pb-4">
-                <h1 className="text-xl font-bold text-gray-900">{schoolConfig?.school_name || 'My School'}</h1>
-                <p className="text-sm text-gray-500">{schoolConfig?.address_line1 || ''}{schoolConfig?.address_line2 ? ', ' + schoolConfig?.address_line2 : ''}</p>
-                <p className="text-sm text-gray-500">Contact: {schoolConfig?.contact_number || 'N/A'}</p>
-                <h2 className="text-lg font-bold text-gray-800 mt-3">OFFICIAL RECEIPT</h2>
-                <p className="text-xs text-gray-400">Date: {new Date(receiptData.payment_date).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
+            <div ref={receiptRef} className="p-4 sm:p-6 receipt-content print-receipt receipt-paper" style={{ width: '80mm', maxWidth: '100%', margin: '0 auto' }}>
+              <div className="mb-4 pb-3" style={{ borderBottom: '1px dashed #000' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  {(schoolConfig?.logo_url || schoolConfig?.logo) && (
+                    <img src={schoolConfig.logo_url || schoolConfig.logo} alt="Logo" style={{ width: 32, height: 32, objectFit: 'contain', flexShrink: 0 }} />
+                  )}
+                  <div style={{ textAlign: 'left' }}>
+                    <p className="font-bold" style={{ fontSize: '11px', textTransform: 'uppercase', lineHeight: 1.1 }}>{schoolConfig?.school_name || 'USAT COLLEGE SAGAY CITY INC.'}</p>
+                    <p style={{ fontSize: '8px' }}>
+                      {schoolConfig?.address_line1 ? [schoolConfig.address_line1, schoolConfig.city, schoolConfig.province].filter(Boolean).join(', ') : 'National Highway, Pob 1, Sagay City, Neg, Occ.'}
+                    </p>
+                    <p style={{ fontSize: '8px' }}>
+                      {schoolConfig?.contact_number || schoolConfig?.email
+                        ? [schoolConfig?.contact_number && `Tel. No. ${schoolConfig.contact_number}`, schoolConfig?.email && `Email ${schoolConfig.email}`].filter(Boolean).join(' / ')
+                        : 'Tel. No. 034-722-8905 / Email usat1985@yahoo.com'}
+                    </p>
+                  </div>
+                </div>
+                <p className="text-center font-bold" style={{ fontSize: '11px', marginTop: '6px' }}>OFFICIAL RECEIPT</p>
+                <p className="text-center" style={{ fontSize: '8px', color: '#555' }}>Date: {new Date(receiptData.payment_date).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
               </div>
 
               <div className="mb-4">

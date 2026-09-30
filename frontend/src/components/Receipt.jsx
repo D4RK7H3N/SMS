@@ -44,7 +44,7 @@ const Receipt = forwardRef(({ data, type = 'thermal' }, ref) => {
 
   if (type === 'official') {
     return (
-      <div ref={ref} className="official-receipt print-longbond bg-white p-8 max-w-3xl mx-auto">
+      <div ref={ref} className="official-receipt print-receipt receipt-paper bg-white" style={{ width: '80mm', maxWidth: '100%', margin: '0 auto', padding: '12px', fontSize: '12px', color: '#000' }}>
         <div className="flex items-center justify-between mb-6">
           <div className="w-16 h-16 flex-shrink-0 overflow-hidden">
             {!imgError && schoolLogo ? (
@@ -126,16 +126,16 @@ const Receipt = forwardRef(({ data, type = 'thermal' }, ref) => {
           )}
         </div>
 
-        <div className="flex justify-between mt-12 pt-4">
-          <div className="text-center w-40">
+        <div className="flex flex-col gap-4 mt-8 pt-4">
+          <div className="text-center">
             <div className="border-b border-black h-8"></div>
             <p className="text-xs mt-1">Cashier Signature</p>
           </div>
-          <div className="text-center w-40">
+          <div className="text-center">
             <div className="border-b border-black h-8"></div>
             <p className="text-xs mt-1">Received By</p>
           </div>
-          <div className="text-center w-40">
+          <div className="text-center">
             <div className="border-b border-black h-8"></div>
             <p className="text-xs mt-1">Authorized Signature</p>
           </div>

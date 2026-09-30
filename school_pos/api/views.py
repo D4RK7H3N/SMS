@@ -1529,7 +1529,13 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
                 "student_id": student.id,
                 "student_name": f"{student.first_name} {student.last_name}",
                 "lrn": getattr(student, "lrn", "") or "",
-                "grade": getattr(student, "current_grade_level", "") or "",
+                # Grade: prefer explicit current_grade_level; fall back to shs_grade
+                # / college_year so older students (set before promotion) still show
+                grade=(
+                    getattr(student, "current_grade_level", "")
+                    or ("Grade " + student.shs_grade if getattr(student, "level_type", "") == "SHS" and student.shs_grade else "")
+                    or ({"1": "1st Year", "2": "2nd Year"}.get(student.college_year, "") if getattr(student, "level_type", "") in ("BUN", "COL") else "")
+                ),
                 "section": getattr(student, "section", "") or "",
                 "total_tuition": total_tuition,
                 "amount_paid": amount_paid,
@@ -2941,6 +2947,16 @@ class RevenueViewSet(viewsets.ViewSet):
         date_from = request.query_params.get("date_from", "")
         date_to = request.query_params.get("date_to", "")
 
+        def _or_no(ref, date_value, fallback_id):
+            """Use stored reference; fallback to OR-YYYY-NNNNN from date + id."""
+            if ref:
+                return ref
+            try:
+                yr = date_value.year
+            except Exception:
+                yr = timezone.now().year
+            return f"OR-{yr}-{int(fallback_id):05d}"
+
         revenue_list = []
 
         # Get POS payments with sale items (only completed, and only those with actual sales)
@@ -3026,7 +3042,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": customer,
                         "amount": float(payment.amount),
                         "method": payment.payment_method,
-                        "reference": payment.reference_number or "-",
+                        "reference": _or_no(payment.reference_number, payment.created_at, payment.id),
                         "products": products_list,
                     }
                 )
@@ -3057,7 +3073,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": customer,
                         "amount": float(payment.amount),
                         "method": payment.method,
-                        "reference": payment.reference_no or "-",
+                        "reference": _or_no(payment.reference_no, payment.date, payment.id),
                         "products": [
                             {
                                 "name": payment.remarks.strip() if payment.remarks else "Tuition Fee",
@@ -3105,7 +3121,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": customer,
                         "amount": float(payment.amount),
                         "method": payment.payment_method,
-                        "reference": payment.reference_number or "-",
+                        "reference": _or_no(payment.reference_number, payment.payment_date, payment.id),
                         "products": [
                             {
                                 "name": assessment_name,
@@ -3185,7 +3201,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": customer,
                         "amount": float(payment.amount),
                         "method": payment.method,
-                        "reference": payment.reference_number or "-",
+                        "reference": _or_no(payment.reference_number, payment.payment_date, payment.id),
                         "products": [
                             {
                                 "name": tour_name,
@@ -3231,7 +3247,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": customer,
                         "amount": float(payment.amount),
                         "method": payment.method,
-                        "reference": payment.reference_number or "-",
+                        "reference": _or_no(payment.reference_number, payment.payment_date, payment.id),
                         "products": [
                             {
                                 "name": event_name,
@@ -3272,7 +3288,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": customer,
                         "amount": float(payment.amount),
                         "method": payment.payment_method,
-                        "reference": payment.reference_number or "-",
+                        "reference": _or_no(payment.reference_number, payment.created_at, payment.id),
                         "products": [
                             {
                                 "name": payment.remarks.strip() if payment.remarks else payment.payment_type or "General Payment",
@@ -3469,7 +3485,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": f"{payment.student.first_name} {payment.student.last_name}",
                         "amount": float(payment.amount),
                         "method": payment.method,
-                        "reference": payment.reference_no or "-",
+                        "reference": _or_no(payment.reference_no, payment.date, payment.id),
                     }
                 )
 
@@ -3497,7 +3513,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": f"{payment.student.first_name} {payment.student.last_name}",
                         "amount": float(payment.amount),
                         "method": payment.payment_method,
-                        "reference": payment.reference_number or "-",
+                        "reference": _or_no(payment.reference_number, payment.payment_date, payment.id),
                         "assessment_type": payment.assessment_type.name,
                     }
                 )
@@ -3561,7 +3577,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": f"{payment.student.first_name} {payment.student.last_name}",
                         "amount": float(payment.amount),
                         "method": payment.method,
-                        "reference": payment.reference_number or "-",
+                        "reference": _or_no(payment.reference_number, payment.payment_date, payment.id),
                         "tour_name": tour_name,
                     }
                 )
@@ -3595,7 +3611,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": f"{payment.student.first_name} {payment.student.last_name}",
                         "amount": float(payment.amount),
                         "method": payment.method,
-                        "reference": payment.reference_number or "-",
+                        "reference": _or_no(payment.reference_number, payment.payment_date, payment.id),
                         "event_name": event_name,
                     }
                 )
@@ -3633,7 +3649,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": customer,
                         "amount": float(payment.amount),
                         "method": payment.payment_method,
-                        "reference": payment.reference_number or "-",
+                        "reference": _or_no(payment.reference_number, payment.payment_date, payment.id),
                         "payment_type": payment.payment_type or "General",
                         "is_walk_in": payment.is_walk_in,
                         "remarks": payment.remarks,
