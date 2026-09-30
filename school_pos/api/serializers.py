@@ -42,9 +42,10 @@ class GraduationEventSerializer(serializers.ModelSerializer):
     class Meta:
         model = GraduationEvent
         fields = [
-            "id", "name", "event_date", "venue", "description",
-            "registration_deadline", "max_participants", "total_fee",
-            "down_payment", "is_active", "created_at", "updated_at",
+            "id", "name", "event_date", "venue", "time", "description",
+            "registration_deadline", "max_participants", "status",
+            "graduation_package_fee", "total_fee_per_student",
+            "created_at", "updated_at",
             "total_participants", "total_paid", "total_balance",
             "total_expected_revenue", "is_registration_open",
         ]
