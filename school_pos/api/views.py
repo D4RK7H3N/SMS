@@ -1531,7 +1531,7 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
                 "lrn": getattr(student, "lrn", "") or "",
                 # Grade: prefer explicit current_grade_level; fall back to shs_grade
                 # / college_year so older students (set before promotion) still show
-                grade=(
+                "grade": (
                     getattr(student, "current_grade_level", "")
                     or ("Grade " + student.shs_grade if getattr(student, "level_type", "") == "SHS" and student.shs_grade else "")
                     or ({"1": "1st Year", "2": "2nd Year"}.get(student.college_year, "") if getattr(student, "level_type", "") in ("BUN", "COL") else "")
