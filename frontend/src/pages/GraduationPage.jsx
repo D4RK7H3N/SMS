@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import PageHeader from '../components/PageHeader'
 import ActionButton from '../components/ActionButton'
 import StatusBadge from '../components/StatusBadge'
-import { Search, Plus, Award, Download, Users, CheckCircle, Loader2, X, AlertTriangle, Edit, Trash2, Calendar, MapPin } from 'lucide-react'
+import { Search, Plus, Award, Download, Users, CheckCircle, Loader2, X, AlertTriangle, Edit, Trash2, Calendar, MapPin, Check } from 'lucide-react'
 import { activitiesAPI } from '../services/api'
 
 const graduationStatuses = ['Planning', 'Registration', 'Closed', 'Completed', 'Cancelled']

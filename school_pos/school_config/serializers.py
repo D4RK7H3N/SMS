@@ -47,20 +47,34 @@ class SchoolConfigurationSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id', 'updated_at', 'full_address', 'contact_info']
 
+    def _build_secure_url(self, request, url):
+        """Build absolute URL with HTTPS for production domains."""
+        if request:
+            absolute_url = request.build_absolute_uri(url)
+        else:
+            absolute_url = url
+        
+        # Force HTTPS for production domains
+        if absolute_url.startswith('http://'):
+            # Check if it's a production domain (not localhost)
+            if any(domain in absolute_url for domain in ['darkzhub.asia', 'sms2-api.darkzhub.asia', 'gw.darkzhub.asia', 'sms.darkzhub.asia', 'frontend.reperiajames.workers.dev', 'sms-2-production.up.railway.app']):
+                return absolute_url.replace('http://', 'https://', 1)
+        return absolute_url
+
     def get_logo_url(self, obj):
         if obj.logo:
             request = self.context.get('request')
             if request:
-                return request.build_absolute_uri(obj.logo.url)
-            return obj.logo.url
+                return self._build_secure_url(request, obj.logo.url)
+            return self._build_secure_url(None, obj.logo.url)
         return None
 
     def get_header_logo_url(self, obj):
         if obj.header_logo:
             request = self.context.get('request')
             if request:
-                return request.build_absolute_uri(obj.header_logo.url)
-            return obj.header_logo.url
+                return self._build_secure_url(request, obj.header_logo.url)
+            return self._build_secure_url(None, obj.header_logo.url)
         return None
 
 

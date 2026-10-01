@@ -25,6 +25,7 @@ class Student(models.Model):
     guardian_name = models.CharField(max_length=200, blank=True, null=True)
     guardian_relationship = models.CharField(max_length=100, blank=True, null=True)
     guardian_contact = models.CharField(max_length=20, blank=True, null=True)
+    guardian_no = models.CharField(max_length=50, blank=True, null=True, help_text="Guardian's ID number or contact number")
     guardian_occupation = models.CharField(max_length=100, blank=True, null=True)
     guardian_address = models.TextField(blank=True, null=True)
     emergency_contact = models.CharField(max_length=200, blank=True, null=True)
