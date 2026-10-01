@@ -54,10 +54,34 @@ class SchoolConfigurationSerializer(serializers.ModelSerializer):
         else:
             absolute_url = url
         
-        # Force HTTPS for production domains
+        # Force HTTPS for media/logo URLs in production or when behind proxy
         if absolute_url.startswith('http://'):
-            # Check if it's a production domain (not localhost)
+            force_https = False
+            
+            # Check X-Forwarded-Proto header (set by Cloudflare)
+            if request and request.META.get('HTTP_X_FORWARDED_PROTO') == 'https':
+                force_https = True
+            
+            # Check if not in DEBUG mode (production)
+            from django.conf import settings
+            if not settings.DEBUG:
+                force_https = True
+            
+            # Check if it's a production domain
             if any(domain in absolute_url for domain in ['darkzhub.asia', 'sms2-api.darkzhub.asia', 'gw.darkzhub.asia', 'sms.darkzhub.asia', 'frontend.reperiajames.workers.dev', 'sms-2-production.up.railway.app']):
+                force_https = True
+            
+            # Also force HTTPS for media/logo URLs regardless of DEBUG mode
+            # when accessed via production domains or behind proxy
+            if '/media/' in absolute_url or '/school_config/logos/' in absolute_url:
+                # Check if the host is a production domain (not localhost)
+                from urllib.parse import urlparse
+                parsed = urlparse(absolute_url)
+                host = parsed.hostname
+                if host and host not in ['localhost', '127.0.0.1', '0.0.0.0']:
+                    force_https = True
+            
+            if force_https:
                 return absolute_url.replace('http://', 'https://', 1)
         return absolute_url
 

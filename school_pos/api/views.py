@@ -1477,6 +1477,14 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         return TuitionPayment.objects.all().select_related("student").order_by("-date")
 
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', True)
+        return super().update(request, *args, **kwargs, partial=partial)
+
+    def partial_update(self, request, *args, **kwargs):
+        kwargs['partial'] = True
+        return self.update(request, *args, **kwargs)
+
     def _generate_reference_number(self):
         """Generate a unique reference number in format RCT-YYYYMMDD-####"""
         from django.db.models import Max as MaxFunc

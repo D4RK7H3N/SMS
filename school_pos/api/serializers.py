@@ -571,6 +571,13 @@ class StudentDetailSerializer(serializers.ModelSerializer):
     guardian_phone = serializers.CharField(source="guardian_contact", read_only=True)
     enrollment_date = serializers.DateField(source="date_of_enrollment", read_only=True)
 
+    # These fields are on the related StudentData model
+    form_137_submitted = serializers.SerializerMethodField()
+    psa_submitted = serializers.SerializerMethodField()
+    good_moral_submitted = serializers.SerializerMethodField()
+    report_card_submitted = serializers.SerializerMethodField()
+    photos_submitted = serializers.SerializerMethodField()
+
     class Meta:
         model = Student
         fields = [
@@ -591,8 +598,38 @@ class StudentDetailSerializer(serializers.ModelSerializer):
             "previous_school", "is_als_graduate", "last_grade_completed",
             "scholarship_discount", "custom_tuition_fee", "tuition_balance",
             "academic_records", "extracurricular",
-            "date_of_enrollment", "enrollment_date", "updated_at",
+            "date_of_enrollment", "enrollment_date",
         ]
+
+    def get_form_137_submitted(self, obj):
+        try:
+            return obj.enrollment_data.form_137_submitted
+        except StudentData.DoesNotExist:
+            return False
+
+    def get_psa_submitted(self, obj):
+        try:
+            return obj.enrollment_data.psa_submitted
+        except StudentData.DoesNotExist:
+            return False
+
+    def get_good_moral_submitted(self, obj):
+        try:
+            return obj.enrollment_data.good_moral_submitted
+        except StudentData.DoesNotExist:
+            return False
+
+    def get_report_card_submitted(self, obj):
+        try:
+            return obj.enrollment_data.report_card_submitted
+        except StudentData.DoesNotExist:
+            return False
+
+    def get_photos_submitted(self, obj):
+        try:
+            return obj.enrollment_data.photos_submitted
+        except StudentData.DoesNotExist:
+            return False
 
 
 class StudentDocumentSerializer(serializers.ModelSerializer):
@@ -907,16 +944,37 @@ class TuitionPaymentSerializer(serializers.ModelSerializer):
     lrn = serializers.CharField(source="student.lrn", read_only=True)
     previous_balance = serializers.SerializerMethodField()
     remaining_balance = serializers.SerializerMethodField()
+    student_id = serializers.PrimaryKeyRelatedField(
+        queryset=Student.objects.all(),
+        source='student',
+        write_only=True,
+        required=True
+    )
+    amount_paid = serializers.DecimalField(
+        max_digits=10, decimal_places=2,
+        source='amount',
+        write_only=True,
+        required=True
+    )
+    payment_method = serializers.CharField(
+        source='method',
+        write_only=True,
+        required=True
+    )
 
     class Meta:
         model = TuitionPayment
         fields = [
             "id",
             "student",
+            "student_id",
             "student_name",
             "lrn",
+            "school_year",
             "amount",
+            "amount_paid",
             "method",
+            "payment_method",
             "gcash_number",
             "reference_no",
             "reference_number",
@@ -929,7 +987,17 @@ class TuitionPaymentSerializer(serializers.ModelSerializer):
             "previous_balance",
             "remaining_balance",
         ]
-        read_only_fields = ["date", "created_at", "reference_number"]
+        read_only_fields = ["date", "created_at", "reference_number", "student"]
+
+    def get_fields(self):
+        fields = super().get_fields()
+        # Make amount and method not required for partial updates
+        if self.instance is not None:  # Update operation
+            if 'amount' in fields:
+                fields['amount'].required = False
+            if 'method' in fields:
+                fields['method'].required = False
+        return fields
 
     def get_student_name(self, obj):
         return f"{obj.student.first_name} {obj.student.last_name}"

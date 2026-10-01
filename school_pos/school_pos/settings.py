@@ -52,8 +52,10 @@ ALLOWED_HOSTS = [
     "gw.darkzhub.asia",
     "sms2-api.darkzhub.asia",
     "www.darkzhub.asia",
+    "sms.darkzhub.asia",
     "localhost",
     "127.0.0.1",
+    "testserver",
     # Add exact deployment FQDNs here; avoid wildcard subdomains
 ]
 

@@ -74,6 +74,7 @@ class TuitionPayment(models.Model):
         on_delete=models.CASCADE,
         related_name='tuition_payments'
     )
+    school_year = models.CharField(max_length=9, default="2024-2025", help_text="e.g., 2024-2025")
     amount = models.DecimalField(max_digits=10, decimal_places=2)
     method = models.CharField(max_length=50, choices=METHOD_CHOICES)
     gcash_number = models.CharField(max_length=50, blank=True, null=True)
