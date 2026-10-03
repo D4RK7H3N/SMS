@@ -19,6 +19,13 @@ const StudentSectionReport = forwardRef(({ students, filters, schoolName }, ref)
     return now.getMonth() >= 5 ? `${year} - ${year + 1}` : `${year - 1} - ${year}`
   }
 
+  const getTrackStrandCourse = (student) => {
+    if (student.level_type === 'BUN') {
+        return student.course || student.course_fk || student.track_strand || student.strand_name || student.strand || '';
+    }
+    return student.track_strand || student.strand_name || student.strand || '';
+};
+
   const getGradeYear = (student) => {
     const lt = student.level_type
     if (lt === 'SHS') return student.shs_grade ? `Grade ${student.shs_grade}` : student.grade || 'N/A'
@@ -66,7 +73,7 @@ const StudentSectionReport = forwardRef(({ students, filters, schoolName }, ref)
             <th className="border border-gray-400 px-1 py-1 text-left font-bold" style={{ width: '31%' }}>Full Name</th>
             <th className="border border-gray-400 px-1 py-1 text-left font-bold" style={{ width: '8%' }}>Gender</th>
             <th className="border border-gray-400 px-1 py-1 text-left font-bold" style={{ width: '12%' }}>Grade/Year</th>
-            <th className="border border-gray-400 px-1 py-1 text-left font-bold" style={{ width: '20%' }}>Track/Strand</th>
+            <th className="border border-gray-400 px-1 py-1 text-left font-bold" style={{ width: '20%' }}>Track/Strand/Course</th>
             <th className="border border-gray-400 px-1 py-1 text-left font-bold" style={{ width: '12%' }}>Contact No.</th>
           </tr>
         </thead>
@@ -80,7 +87,7 @@ const StudentSectionReport = forwardRef(({ students, filters, schoolName }, ref)
               </td>
               <td className="border border-gray-400 px-1 py-0.5" style={{ color: '#000' }}>{s.gender || ''}</td>
               <td className="border border-gray-400 px-1 py-0.5" style={{ color: '#000' }}>{getGradeYear(s)}</td>
-              <td className="border border-gray-400 px-1 py-0.5" style={{ color: '#000' }}>{s.track_strand || s.strand_name || s.strand || ''}</td>
+              <td className="border border-gray-400 px-1 py-0.5" style={{ color: '#000' }}>{getTrackStrandCourse(s)}</td>
               <td className="border border-gray-400 px-1 py-0.5" style={{ color: '#000' }}>{s.contact_number || s.contact || ''}</td>
             </tr>
           ))}

@@ -4,7 +4,7 @@ from .models import GraduationEvent, StudentGraduation, GraduationPayment
 @admin.register(GraduationEvent)
 class GraduationEventAdmin(admin.ModelAdmin):
     list_display = [
-        'name', 'event_date', 'total_fee_per_student', 'status',
+        'name', 'event_date', 'graduation_package_fee', 'total_fee_per_student', 'status',
         'get_participants', 'get_total_paid', 'is_registration_open'
     ]
     list_filter = ['status', 'event_date']
@@ -20,9 +20,7 @@ class GraduationEventAdmin(admin.ModelAdmin):
         }),
         ('Fee Structure', {
             'fields': (
-                'base_fee', 'gown_fee', 'diploma_fee',
-                'ceremony_fee', 'yearbook_fee', 'other_fees',
-                'total_fee_per_student'
+                'graduation_package_fee', 'total_fee_per_student'
             )
         }),
         ('Event Details', {
