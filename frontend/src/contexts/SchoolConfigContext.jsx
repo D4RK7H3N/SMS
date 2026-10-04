@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react'
-import { configAPI } from '../services/api'
+import { configAPI, resolveAssetUrl } from '../services/api'
 import { storage } from '../services/storage'
 
 const SchoolConfigContext = createContext(null)
@@ -12,10 +12,50 @@ const DEFAULT_CONFIG = {
   logo: null,
 }
 
+const LOCAL_HOST_RE = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])$/i
+
+/**
+ * Normalise a media/logo URL so it is always safe to load on an HTTPS page.
+ * - absolute http:// on a non-local host  -> upgraded to https://
+ * - root-relative "/media/..."             -> resolved against the API base
+ * Anything else (data:, blob:, https://) is returned untouched.
+ */
+function normalizeAssetUrl(value) {
+  if (typeof value !== 'string' || !value) return value
+  const url = value.trim()
+
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      const host = new URL(url).hostname
+      if (url.toLowerCase().startsWith('http://') && !LOCAL_HOST_RE.test(host)) {
+        return `https://${url.slice('http://'.length)}`
+      }
+    } catch {
+      return url
+    }
+    return url
+  }
+
+  if (url.startsWith('/') && !url.startsWith('//')) {
+    return resolveAssetUrl(url)
+  }
+
+  return url
+}
+
+function normalizeConfig(raw) {
+  if (!raw || typeof raw !== 'object') return raw
+  const next = { ...raw }
+  for (const key of ['logo', 'logo_url', 'header_logo', 'header_logo_url']) {
+    if (next[key]) next[key] = normalizeAssetUrl(next[key])
+  }
+  return next
+}
+
 function loadCachedConfig() {
   try {
     const cached = storage.getSync('schoolConfig')
-    return cached ? JSON.parse(cached) : DEFAULT_CONFIG
+    return cached ? normalizeConfig(JSON.parse(cached)) : DEFAULT_CONFIG
   } catch {
     return DEFAULT_CONFIG
   }
@@ -40,9 +80,10 @@ export function SchoolConfigProvider({ children }) {
       setLoading(true)
       setError(null)
       const data = await configAPI.getConfig()
-      setConfig(data)
+      const clean = normalizeConfig(data)
+      setConfig(clean)
       setHasFetched(true)
-      await storage.set('schoolConfig', JSON.stringify(data))
+      await storage.set('schoolConfig', JSON.stringify(clean))
     } catch (err) {
       setError(err)
       console.warn('School config fetch failed, using cached values')
@@ -65,8 +106,9 @@ export function SchoolConfigProvider({ children }) {
   }, [fetchConfig, hasFetched])
 
   const updateConfig = useCallback(async (newConfig) => {
-    setConfig(newConfig)
-    await storage.set('schoolConfig', JSON.stringify(newConfig))
+    const clean = normalizeConfig(newConfig)
+    setConfig(clean)
+    await storage.set('schoolConfig', JSON.stringify(clean))
   }, [])
 
   const schoolName = config?.school_name || DEFAULT_CONFIG.school_name

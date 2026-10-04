@@ -2,6 +2,8 @@ import os
 import socket
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -32,32 +34,52 @@ def get_local_ip():
 SECRET_KEY = os.environ["SECRET_KEY"]
 
 # SECURITY WARNING: don't run with debug turned on in production!
+ENVIRONMENT = os.getenv("ENVIRONMENT", "production").lower()
 DEBUG = os.getenv("DEBUG", "False").lower() in ["true", "1", "yes"]
+
+# Hard guard: DEBUG=True renders Django's technical error pages, which expose
+# settings, source code and local variables. Never allow it in production.
+if ENVIRONMENT in ("production", "prod") and DEBUG:
+    raise ImproperlyConfigured(
+        "DEBUG must be False when ENVIRONMENT=production. "
+        "Unset DEBUG in .env or set DEBUG=False."
+    )
 
 # ============================================================================
 # ALLOWED HOSTS FOR LAN DEPLOYMENT
 # ============================================================================
 # Auto-detect IP or use environment variable
-DETECTED_IP = os.getenv("SERVER_IP", get_local_ip())
+DETECTED_IP = os.getenv("SERVER_IP") or get_local_ip()
 SERVER_IP = DETECTED_IP
 
-# Get subnet for ALLOWED_HOSTS (e.g., 192.168.1 from 192.168.1.100)
-ip_parts = SERVER_IP.split(".")
-SUBNET = (
-    f"{ip_parts[0]}.{ip_parts[1]}.{ip_parts[2]}" if len(ip_parts) == 4 else "192.168.1"
+DEFAULT_ALLOWED_HOSTS = ",".join(
+    [
+        SERVER_IP,
+        "gw.darkzhub.asia",
+        "sms2-api.darkzhub.asia",
+        "www.darkzhub.asia",
+        "sms.darkzhub.asia",
+        "localhost",
+        "127.0.0.1",
+    ]
 )
 
+# Env-driven so deployments don't require editing this file.
 ALLOWED_HOSTS = [
-    SERVER_IP,
-    "gw.darkzhub.asia",
-    "sms2-api.darkzhub.asia",
-    "www.darkzhub.asia",
-    "sms.darkzhub.asia",
-    "localhost",
-    "127.0.0.1",
-    "testserver",
-    # Add exact deployment FQDNs here; avoid wildcard subdomains
+    h.strip()
+    for h in os.getenv("ALLOWED_HOSTS", DEFAULT_ALLOWED_HOSTS).split(",")
+    if h.strip()
 ]
+
+# Never accept a wildcard host outside DEBUG.
+if not DEBUG and (ALLOWED_HOSTS == ["*"] or "*" in ALLOWED_HOSTS):
+    raise ImproperlyConfigured(
+        "ALLOWED_HOSTS must not contain '*' when DEBUG is False."
+    )
+
+# 'testserver' is Django's test-runner hostname; never accept it in production.
+if not DEBUG and "testserver" in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.remove("testserver")
 
 # ============================================================================
 # JAZZMIN ADMIN THEME
@@ -218,6 +240,20 @@ DATABASES = {
         "PASSWORD": os.environ["DB_PASSWORD"],
         "HOST": os.getenv("DB_HOST", "localhost"),
         "PORT": os.getenv("DB_PORT", "5432"),
+        # Reuse connections. Without this every request opens a new Postgres
+        # connection, which exhausts max_connections under modest load.
+        "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", "60")),
+        "CONN_HEALTH_CHECKS": True,
+        # Encrypt the DB link when the host is not loopback. Built
+        # conditionally: passing sslmode="" is invalid for psycopg2.
+        "OPTIONS": (
+            {"sslmode": os.getenv("DB_SSLMODE", "require")}
+            if os.getenv("DB_HOST", "localhost") not in ("localhost", "127.0.0.1", "")
+            else {}
+        ),
+        # Wrap each request in a transaction so a failed multi-write operation
+        # (e.g. recording a payment + updating the balance) cannot half-apply.
+        "ATOMIC_REQUESTS": True,
     }
 }
 
@@ -262,6 +298,12 @@ STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
+# Canonical public origin used to build absolute media/logo URLs.
+# Never derive these from the incoming request: behind the Cloudflare tunnel the
+# request looks like plain HTTP (producing http:// asset URLs that browsers
+# block as mixed content) and the Host header is attacker-controllable.
+PUBLIC_ORIGIN = os.getenv("PUBLIC_ORIGIN", "https://sms2-api.darkzhub.asia").rstrip("/")
+
 # Default primary key field type
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -276,6 +318,19 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+    # The browsable API renders an interactive, unauthenticated map of every
+    # route and field whenever a browser sends Accept: text/html. JSON only.
+    "DEFAULT_RENDERER_CLASSES": (
+        ["rest_framework.renderers.JSONRenderer"]
+        if not DEBUG
+        else [
+            "rest_framework.renderers.JSONRenderer",
+            "rest_framework.renderers.BrowsableAPIRenderer",
+        ]
+    ),
+    # Without pagination a single request dumps the entire database.
+    "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
+    "PAGE_SIZE": 50,
     "DEFAULT_THROTTLE_CLASSES": [
         "rest_framework.throttling.AnonRateThrottle",
         "rest_framework.throttling.UserRateThrottle",
@@ -293,28 +348,54 @@ CORS_ALLOW_ALL_ORIGINS = False
 
 CORS_ALLOW_CREDENTIALS = True
 
-CORS_ALLOWED_ORIGINS = [
+DEFAULT_CORS_ORIGINS = [
     "https://sms2-api.darkzhub.asia",
     "https://gw.darkzhub.asia",
-    "http://localhost:5173",
-    "http://localhost:8000",
-    "https://grafting-demote-cruelly.ngrok-free.dev",
-    "https://sms-2-production.up.railway.app",
     "https://www.darkzhub.asia",
-    "https://frontend.reperiajames.workers.dev",
     "https://sms.darkzhub.asia",
+    "https://sms-2-production.up.railway.app",
 ]
+
+# Dev-only origins. These are injected ONLY when DEBUG is on, so a production
+# deploy can never end up with a credentialed allowlist entry for localhost or a
+# throwaway tunnel that a third party could register after it lapses.
+if DEBUG:
+    DEFAULT_CORS_ORIGINS += [
+        "http://localhost:5173",
+        "http://localhost:8000",
+        "http://127.0.0.1:5173",
+        "http://127.0.0.1:8000",
+    ]
+    _ngrok = os.getenv("NGROK_URL", "").strip().rstrip("/")
+    if _ngrok:
+        DEFAULT_CORS_ORIGINS.append(_ngrok)
+
+# Env-driven so deployments don't require editing this file.
+CORS_ALLOWED_ORIGINS = [
+    o.strip()
+    for o in os.getenv("CORS_ALLOWED_ORIGINS", ",".join(DEFAULT_CORS_ORIGINS)).split(",")
+    if o.strip()
+]
+
+# Wildcard CORS with credentials is never acceptable.
+if not DEBUG and "*" in CORS_ALLOWED_ORIGINS:
+    raise ImproperlyConfigured(
+        "CORS_ALLOWED_ORIGINS must not contain '*' when DEBUG is False."
+    )
 
 # ============================================================================
 # SESSION & COOKIE SETTINGS FOR LAN
 # ============================================================================
-SESSION_COOKIE_AGE = 86400
-SESSION_SAVE_EVERY_REQUEST = True
+SESSION_COOKIE_AGE = 28800
+SESSION_SAVE_EVERY_REQUEST = False
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_DOMAIN = None  # Allow cross-IP sessions
 SESSION_COOKIE_SAMESITE = "Lax"
-# Use env explicitly: True for HTTPS deployments, False for plain-HTTP LAN
-SESSION_COOKIE_SECURE = os.getenv("SESSION_COOKIE_SECURE", "False").lower() in ["true", "1", "yes"]
+# Production is always HTTPS at the Cloudflare edge, so the Secure flag is on
+# unless explicitly disabled for a plain-HTTP LAN install.
+SESSION_COOKIE_SECURE = (
+    os.getenv("SESSION_COOKIE_SECURE", str(not DEBUG)).lower() in ["true", "1", "yes"]
+)
 SESSION_COOKIE_PATH = "/"
 
 # ============================================================================
@@ -322,25 +403,14 @@ SESSION_COOKIE_PATH = "/"
 # ============================================================================
 CSRF_COOKIE_DOMAIN = None
 CSRF_COOKIE_SAMESITE = "Lax"
-# Use env explicitly: True for HTTPS deployments, False for plain-HTTP LAN
-CSRF_COOKIE_SECURE = os.getenv("CSRF_COOKIE_SECURE", "False").lower() in ["true", "1", "yes"]
+CSRF_COOKIE_SECURE = (
+    os.getenv("CSRF_COOKIE_SECURE", str(not DEBUG)).lower() in ["true", "1", "yes"]
+)
 CSRF_COOKIE_PATH = "/"
 CSRF_COOKIE_HTTPONLY = False  # JavaScript needs to access it
 
 CSRF_TRUSTED_ORIGINS = [
-    "https://sms2-api.darkzhub.asia",
-    "https://gw.darkzhub.asia",
-    f"http://{SERVER_IP}:8000",
-    f"http://{SERVER_IP}:80",
-    f"http://{SERVER_IP}:3000",
-    "http://localhost",
-    "http://localhost:8000",
-    "http://127.0.0.1",
-    "http://127.0.0.1:8000",
-    "https://www.darkzhub.asia",
-    "https://sms-2-production.up.railway.app",
-    "https://frontend.reperiajames.workers.dev",
-    "https://sms.darkzhub.asia",
+    o for o in CORS_ALLOWED_ORIGINS if o.startswith("https://")
 ]
 
 # ============================================================================
@@ -349,9 +419,23 @@ CSRF_TRUSTED_ORIGINS = [
 # Enable SSL redirect only on HTTPS-deployed environments (e.g., Railway)
 SECURE_SSL_REDIRECT = os.getenv("SECURE_SSL_REDIRECT", "False").lower() in ["true", "1", "yes"]
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
-SECURE_BROWSER_XSS_FILTER = True
-SECURE_CONTENT_SECURITY_POLICY = False  # Allow Electron app to load resources
+
+# NOTE: SECURE_BROWSER_XSS_FILTER and SECURE_CONTENT_SECURITY_POLICY were both
+# removed from Django (deprecated 3.0, deleted 4.0). They were silently ignored
+# and gave a false sense of protection. The modern equivalents are below;
+# CSP requires a middleware in Django 4+ and is set in middleware.py.
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
 X_FRAME_OPTIONS = "DENY"  # Clickjacking protection; use @xframe_options_exempt per-view if needed
+
+# HSTS: only meaningful once the hostname is permanently HTTPS.
+SECURE_HSTS_SECONDS = int(os.getenv("SECURE_HSTS_SECONDS", "0" if DEBUG else "31536000"))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = os.getenv("SECURE_HSTS_INCLUDE_SUBDOMAINS", "False").lower() in [
+    "true",
+    "1",
+    "yes",
+]
+SECURE_HSTS_PRELOAD = False
 
 # ============================================================================
 # LOGGING CONFIGURATION

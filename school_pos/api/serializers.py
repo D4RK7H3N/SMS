@@ -153,8 +153,18 @@ class StudentSerializer(serializers.ModelSerializer):
     breakdown = serializers.SerializerMethodField()
     student_id = serializers.CharField(source="lrn", read_only=True)
     phone = serializers.CharField(source="contact_number", read_only=True)
-    address = serializers.CharField(read_only=True)
+    # Was `CharField(read_only=True)`, which made DRF silently DISCARD any
+    # address sent by EnrollPage / StudentsPage / EnrollmentForm on create and
+    # update. It now maps to the real model field and is writable.
+    address = serializers.CharField(
+        required=False, allow_null=True, allow_blank=True, max_length=2000
+    )
     guardian_phone = serializers.CharField(source="guardian_contact", read_only=True)
+    # Was missing from Meta.fields entirely, so guardian_contact was never
+    # saved either (EnrollPage/StudentsPage both submit it).
+    guardian_contact = serializers.CharField(
+        required=False, allow_null=True, allow_blank=True, max_length=20
+    )
     # For setting strand by ID or auto-create by name
     strand_id = serializers.IntegerField(
         write_only=True, required=False, allow_null=True
@@ -215,6 +225,7 @@ class StudentSerializer(serializers.ModelSerializer):
             "blood_type",
             "medical_conditions",
             "guardian_name",
+            "guardian_contact",
             "guardian_phone",
             "emergency_contact",
             "tuition_fee",
@@ -647,6 +658,9 @@ class StudentDocumentSerializer(serializers.ModelSerializer):
             "uploaded_at",
             "is_verified",
         ]
+        # Without these, any authenticated user could PATCH is_verified or
+        # swap the file on another student's document record.
+        read_only_fields = ["id", "file", "file_url", "uploaded_at", "is_verified"]
 
     def get_file_url(self, obj):
         if obj.file:

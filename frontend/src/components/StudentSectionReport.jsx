@@ -20,11 +20,20 @@ const StudentSectionReport = forwardRef(({ students, filters, schoolName }, ref)
   }
 
   const getTrackStrandCourse = (student) => {
-    if (student.level_type === 'BUN') {
-        return student.course || student.course_fk || student.track_strand || student.strand_name || student.strand || '';
+    const lt = student.level_type
+    if (lt === 'BUN' || lt === 'COL') {
+      return student.course || student.course_name || student.track_strand || student.strand_name || ''
     }
-    return student.track_strand || student.strand_name || student.strand || '';
-};
+    return student.track_strand || student.strand_name || ''
+  }
+
+  // Derive the printed strand/course line from the section's own students
+  const studentStrands = [...new Set(students.map(getTrackStrandCourse).filter(Boolean))]
+  const isCourseLevel = students.length > 0 && students.every(s => s.level_type === 'BUN' || s.level_type === 'COL')
+  const strandHeader = isCourseLevel ? 'Course' : 'Track/Strand'
+  const strandDisplay = studentStrands.length > 0
+    ? studentStrands.join(' / ')
+    : (filters?.strand || (isCourseLevel ? 'All Courses' : 'All Tracks/Strands'))
 
   const getGradeYear = (student) => {
     const lt = student.level_type
@@ -51,7 +60,7 @@ const StudentSectionReport = forwardRef(({ students, filters, schoolName }, ref)
         </div>
         <div className="text-center">
           <p className="text-sm font-bold uppercase" style={{ color: '#000' }}>{name}</p>
-          <p className="text-xs font-bold" style={{ color: '#000' }}>CLASS SECTION LIST</p>
+          <p className="text-xs font-bold" style={{ color: '#000' }}>CLASS STUDENT LIST</p>
           <p className="text-[9px]" style={{ color: '#333' }}>School Year: {getSchoolYear()}</p>
         </div>
       </div>
@@ -59,7 +68,7 @@ const StudentSectionReport = forwardRef(({ students, filters, schoolName }, ref)
       <div className="p-2 rounded mb-3 border-l-2 border-gray-400" style={{ background: '#f5f5f5' }}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px', fontSize: '9px' }}>
           <div><strong>Section:</strong> {filters?.section || 'All Sections'}</div>
-          <div><strong>Track/Strand:</strong> {filters?.strand || 'All Tracks/Strands'}</div>
+          <div><strong>{strandHeader}:</strong> {strandDisplay}</div>
           <div><strong>Grade Level:</strong> {filters?.gradeLevel || 'All Grade Levels'}</div>
           <div><strong>Total Students:</strong> {students.length}</div>
         </div>
@@ -73,7 +82,7 @@ const StudentSectionReport = forwardRef(({ students, filters, schoolName }, ref)
             <th className="border border-gray-400 px-1 py-1 text-left font-bold" style={{ width: '31%' }}>Full Name</th>
             <th className="border border-gray-400 px-1 py-1 text-left font-bold" style={{ width: '8%' }}>Gender</th>
             <th className="border border-gray-400 px-1 py-1 text-left font-bold" style={{ width: '12%' }}>Grade/Year</th>
-            <th className="border border-gray-400 px-1 py-1 text-left font-bold" style={{ width: '20%' }}>Track/Strand/Course</th>
+            <th className="border border-gray-400 px-1 py-1 text-left font-bold" style={{ width: '20%' }}>{strandHeader}</th>
             <th className="border border-gray-400 px-1 py-1 text-left font-bold" style={{ width: '12%' }}>Contact No.</th>
           </tr>
         </thead>

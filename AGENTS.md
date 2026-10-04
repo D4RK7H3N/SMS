@@ -63,10 +63,17 @@ Continue improving the School Management System — shipping UI consistency, enr
 
 ## Critical Context
 - Backend: `school_pos/.venv/Scripts/python.exe manage.py runserver 0.0.0.0:8000`
-- DB: PostgreSQL, user=`postgres`, password=`darkzhen`, DB=`SMSS`
-- API token: `66dfedacc3698ef1cda21d908c819b3634022168`
-- Ngrok: `https://grafting-demote-cruelly.ngrok-free.dev`
-- Frontend `.env`: `VITE_API_URL=https://grafting-demote-cruelly.ngrok-free.dev`
+- **SECURITY: never put credentials, API tokens, or passwords in this file.** It is
+  tracked in git and pushed to public GitHub/GitLab remotes. Values that used to
+  live here (the DB password and a live DRF API token) were disclosed publicly
+  and had to be rotated. Keep secrets only in the untracked `school_pos/.env`
+  and `.env` files, or a secret manager.
+- Production API origin: `https://sms2-api.darkzhub.asia` (behind Cloudflare
+  Tunnel -> Django). Frontend: `https://sms.darkzhub.asia`. Public gateway
+  Worker: `gw.darkzhub.asia` (Worker `nexus-bridge`).
+- Gateway admin endpoints (`/__gateway/*`) require header `X-Gateway-Token`
+  (stored as the Worker secret `GATEWAY_TOKEN`); without it they return 404.
+- Frontend `.env`: `VITE_API_URL=https://gw.darkzhub.asia`
 - Build passes: `npx vite build` succeeds with no errors
 - GitLab: `https://gitlab.com/D4RK7H3N/SMS` — `master` branch, `v1.0.0` tag
 

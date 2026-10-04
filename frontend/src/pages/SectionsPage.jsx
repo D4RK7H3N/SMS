@@ -238,13 +238,19 @@ export default function SectionsPage() {
       }
       return s.current_grade_level || s.grade || ''
     }
+    // Bundled/College sections print the Course instead of Track/Strand
+    const isCourseLevel = sorted.length > 0 && sorted.every(s => s.level_type === 'BUN' || s.level_type === 'COL')
+    const trackHeader = isCourseLevel ? 'Course' : 'Track/Strand'
+    const trackValue = (s) => isCourseLevel
+      ? (s.course || s.course_name || s.track_strand || s.strand_name || '')
+      : (s.track_strand || s.strand_name || '')
     const rows = sorted.map((s, i) => ({
       'No.': i + 1,
       'LRN': s.lrn || '',
       'Full Name': `${s.last_name || ''}, ${s.first_name || ''} ${s.middle_name ? s.middle_name.charAt(0) + '.' : ''}`.trim(),
       'Gender': s.gender || '',
       'Grade/Year': gradeYear(s),
-      'Track/Strand': s.track_strand || s.strand_name || s.strand || '',
+      [trackHeader]: trackValue(s),
       'Section': s.section || sectionData.section || '',
     }))
     const ws = XLSX.utils.json_to_sheet(rows)

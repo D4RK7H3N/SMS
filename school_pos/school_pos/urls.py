@@ -1,8 +1,9 @@
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import path, include, re_path
 from django.conf.urls.static import static
 from django.conf import settings
 from django.shortcuts import redirect
+from django.views.static import serve as static_serve
 
 
 def root_redirect(request):
@@ -23,6 +24,24 @@ def root_redirect(request):
     return redirect('staff:staff_login')
 
 
+def serve_media(request, path):
+    """Serve uploaded media with hardening headers.
+
+    NOTE: this endpoint is unauthenticated because <img src> cannot carry an
+    Authorization header. It is deliberately NOT cacheable by shared caches
+    (student photos/documents must not be stored on proxies/CDNs). Locking this
+    down properly requires short-lived signed URLs - tracked as follow-up.
+    """
+    response = static_serve(request, path, document_root=settings.MEDIA_ROOT)
+    response["X-Content-Type-Options"] = "nosniff"
+    response["X-Frame-Options"] = "DENY"
+    response["Referrer-Policy"] = "no-referrer"
+    # Neutralise active content (e.g. an uploaded SVG carrying script).
+    response["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+    response["Cache-Control"] = "private, no-store, max-age=0"
+    return response
+
+
 urlpatterns = [
     # Root redirect - MUST BE FIRST
     path('', root_redirect, name='home'),
@@ -36,7 +55,6 @@ urlpatterns = [
     #api's
     path('api/', include('api.urls')),
     path('api/', include('school_config.urls')),  # School configuration API
-    path('api-auth/', include('rest_framework.urls')),  # Add this for browsable API
 
     # Other apps
     path("students/", include("students.urls")),
@@ -51,8 +69,12 @@ urlpatterns = [
     path("graduation/", include("graduation.urls")),
 ]
 
-# Serve static and media files in development)
+# Media must be served in production too: <img src> cannot send an
+# Authorization header, so assets cannot live behind token auth.
+urlpatterns += [
+    re_path(rf"^{settings.MEDIA_URL.lstrip('/')}(?P<path>.*)$", serve_media),
+]
+
+# Serve static files in development)
 if settings.DEBUG:
     urlpatterns += static(settings.STATIC_URL, document_root=settings.STATICFILES_DIRS[0])
-    # Serve media files (uploads like student documents, photos, etc.)
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

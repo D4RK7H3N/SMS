@@ -281,11 +281,11 @@ export default function RevenuePage() {
   return (
     <div className="print-report min-h-0">
       <div className="print-only">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
           {(config?.logo_url || config?.logo) && (
             <img src={config.logo_url || config.logo} alt="" style={{ width: 40, height: 40, objectFit: 'contain', flexShrink: 0 }} />
           )}
-          <div style={{ textAlign: 'left' }}>
+          <div style={{ flex: 1, textAlign: 'center' }}>
             <p style={{ fontSize: '13px', fontWeight: 700, textTransform: 'uppercase', lineHeight: 1.1, margin: 0 }}>
               {config?.school_name?.toUpperCase() || 'USAT COLLEGE SAGAY CITY INC.'}
             </p>
@@ -298,6 +298,9 @@ export default function RevenuePage() {
                 : 'Tel. No. 034-722-8905 / Email usat1985@yahoo.com'}
             </p>
           </div>
+          {/* Mirrors the logo on the right so the text block stays centred on
+              the page while the logo remains flush left beside it. */}
+          <span style={{ width: 40, flexShrink: 0 }} aria-hidden="true" />
         </div>
         <div style={{ borderBottom: '1px solid #000', margin: '4px 0 8px 0' }} />
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '8px' }}>
