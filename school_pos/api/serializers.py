@@ -42,9 +42,10 @@ class GraduationEventSerializer(serializers.ModelSerializer):
     class Meta:
         model = GraduationEvent
         fields = [
-            "id", "name", "event_date", "venue", "description",
-            "registration_deadline", "max_participants", "total_fee",
-            "down_payment", "is_active", "created_at", "updated_at",
+            "id", "name", "event_date", "venue", "time", "description",
+            "registration_deadline", "max_participants", "status",
+            "graduation_package_fee", "total_fee_per_student",
+            "created_at", "updated_at",
             "total_participants", "total_paid", "total_balance",
             "total_expected_revenue", "is_registration_open",
         ]
@@ -152,8 +153,18 @@ class StudentSerializer(serializers.ModelSerializer):
     breakdown = serializers.SerializerMethodField()
     student_id = serializers.CharField(source="lrn", read_only=True)
     phone = serializers.CharField(source="contact_number", read_only=True)
-    address = serializers.CharField(read_only=True)
+    # Was `CharField(read_only=True)`, which made DRF silently DISCARD any
+    # address sent by EnrollPage / StudentsPage / EnrollmentForm on create and
+    # update. It now maps to the real model field and is writable.
+    address = serializers.CharField(
+        required=False, allow_null=True, allow_blank=True, max_length=2000
+    )
     guardian_phone = serializers.CharField(source="guardian_contact", read_only=True)
+    # Was missing from Meta.fields entirely, so guardian_contact was never
+    # saved either (EnrollPage/StudentsPage both submit it).
+    guardian_contact = serializers.CharField(
+        required=False, allow_null=True, allow_blank=True, max_length=20
+    )
     # For setting strand by ID or auto-create by name
     strand_id = serializers.IntegerField(
         write_only=True, required=False, allow_null=True
@@ -174,7 +185,7 @@ class StudentSerializer(serializers.ModelSerializer):
     )
     date_of_birth = serializers.DateField(
         required=False, allow_null=True
-    )  # allow_null=True handles frontend sending null for empty DOB
+    )
 
     class Meta:
         model = Student
@@ -214,6 +225,7 @@ class StudentSerializer(serializers.ModelSerializer):
             "blood_type",
             "medical_conditions",
             "guardian_name",
+            "guardian_contact",
             "guardian_phone",
             "emergency_contact",
             "tuition_fee",
@@ -565,6 +577,18 @@ class StudentSerializer(serializers.ModelSerializer):
 
 
 class StudentDetailSerializer(serializers.ModelSerializer):
+    student_id = serializers.CharField(source="lrn", read_only=True)
+    phone = serializers.CharField(source="contact_number", read_only=True)
+    guardian_phone = serializers.CharField(source="guardian_contact", read_only=True)
+    enrollment_date = serializers.DateField(source="date_of_enrollment", read_only=True)
+
+    # These fields are on the related StudentData model
+    form_137_submitted = serializers.SerializerMethodField()
+    psa_submitted = serializers.SerializerMethodField()
+    good_moral_submitted = serializers.SerializerMethodField()
+    report_card_submitted = serializers.SerializerMethodField()
+    photos_submitted = serializers.SerializerMethodField()
+
     class Meta:
         model = Student
         fields = [
@@ -577,17 +601,46 @@ class StudentDetailSerializer(serializers.ModelSerializer):
             "course", "course_fk",
             "guardian_name", "guardian_phone", "guardian_contact",
             "guardian_address", "guardian_occupation", "guardian_relationship",
-            "emergency_contact_name", "emergency_contact_number",
-            "emergency_contact_relationship",
-            "medical_conditions", "health_concerns", "health_insurance",
+            "emergency_contact",
+            "medical_conditions", "health_insurance",
             "preferred_hospital", "immunization_records",
             "form_137_submitted", "psa_submitted", "good_moral_submitted",
             "report_card_submitted", "photos_submitted",
             "previous_school", "is_als_graduate", "last_grade_completed",
             "scholarship_discount", "custom_tuition_fee", "tuition_balance",
-            "academic_records", "extracurricular", "notes",
-            "date_of_enrollment", "enrollment_date", "updated_at",
+            "academic_records", "extracurricular",
+            "date_of_enrollment", "enrollment_date",
         ]
+
+    def get_form_137_submitted(self, obj):
+        try:
+            return obj.enrollment_data.form_137_submitted
+        except StudentData.DoesNotExist:
+            return False
+
+    def get_psa_submitted(self, obj):
+        try:
+            return obj.enrollment_data.psa_submitted
+        except StudentData.DoesNotExist:
+            return False
+
+    def get_good_moral_submitted(self, obj):
+        try:
+            return obj.enrollment_data.good_moral_submitted
+        except StudentData.DoesNotExist:
+            return False
+
+    def get_report_card_submitted(self, obj):
+        try:
+            return obj.enrollment_data.report_card_submitted
+        except StudentData.DoesNotExist:
+            return False
+
+    def get_photos_submitted(self, obj):
+        try:
+            return obj.enrollment_data.photos_submitted
+        except StudentData.DoesNotExist:
+            return False
 
 
 class StudentDocumentSerializer(serializers.ModelSerializer):
@@ -605,6 +658,9 @@ class StudentDocumentSerializer(serializers.ModelSerializer):
             "uploaded_at",
             "is_verified",
         ]
+        # Without these, any authenticated user could PATCH is_verified or
+        # swap the file on another student's document record.
+        read_only_fields = ["id", "file", "file_url", "uploaded_at", "is_verified"]
 
     def get_file_url(self, obj):
         if obj.file:
@@ -902,16 +958,37 @@ class TuitionPaymentSerializer(serializers.ModelSerializer):
     lrn = serializers.CharField(source="student.lrn", read_only=True)
     previous_balance = serializers.SerializerMethodField()
     remaining_balance = serializers.SerializerMethodField()
+    student_id = serializers.PrimaryKeyRelatedField(
+        queryset=Student.objects.all(),
+        source='student',
+        write_only=True,
+        required=True
+    )
+    amount_paid = serializers.DecimalField(
+        max_digits=10, decimal_places=2,
+        source='amount',
+        write_only=True,
+        required=True
+    )
+    payment_method = serializers.CharField(
+        source='method',
+        write_only=True,
+        required=True
+    )
 
     class Meta:
         model = TuitionPayment
         fields = [
             "id",
             "student",
+            "student_id",
             "student_name",
             "lrn",
+            "school_year",
             "amount",
+            "amount_paid",
             "method",
+            "payment_method",
             "gcash_number",
             "reference_no",
             "reference_number",
@@ -924,7 +1001,17 @@ class TuitionPaymentSerializer(serializers.ModelSerializer):
             "previous_balance",
             "remaining_balance",
         ]
-        read_only_fields = ["date", "created_at", "reference_number"]
+        read_only_fields = ["date", "created_at", "reference_number", "student"]
+
+    def get_fields(self):
+        fields = super().get_fields()
+        # Make amount and method not required for partial updates
+        if self.instance is not None:  # Update operation
+            if 'amount' in fields:
+                fields['amount'].required = False
+            if 'method' in fields:
+                fields['method'].required = False
+        return fields
 
     def get_student_name(self, obj):
         return f"{obj.student.first_name} {obj.student.last_name}"

@@ -69,7 +69,9 @@ class SchoolConfiguration(models.Model):
         upload_to='school_config/logos/',
         blank=True,
         null=True,
-        validators=[FileExtensionValidator(allowed_extensions=['png', 'jpg', 'jpeg', 'svg', 'webp'])],
+        # 'svg' removed: an uploaded SVG is same-origin active content and was
+        # a stored-XSS vector (the media URL is publicly reachable).
+        validators=[FileExtensionValidator(allowed_extensions=['png', 'jpg', 'jpeg', 'webp'])],
         help_text="School logo (recommended: 500x500px, PNG with transparent background)"
     )
     header_logo = models.ImageField(
@@ -107,6 +109,16 @@ class SchoolConfiguration(models.Model):
     facebook_url = models.URLField(blank=True, null=True)
     twitter_url = models.URLField(blank=True, null=True)
     instagram_url = models.URLField(blank=True, null=True)
+
+    maintenance_mode = models.BooleanField(
+        default=False,
+        help_text="When enabled, an announcement banner is shown to all logged-in users"
+    )
+    maintenance_message = models.TextField(
+        blank=True,
+        null=True,
+        help_text="Message shown to users while maintenance mode is on"
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

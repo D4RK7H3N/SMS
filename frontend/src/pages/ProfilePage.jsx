@@ -17,6 +17,7 @@ export default function ProfilePage() {
   })
   const [avatarDataUrl, setAvatarDataUrl] = useState(null)
   const [avatarFile, setAvatarFile] = useState(null)
+  const [oldPassword, setOldPassword] = useState('')
   const [status, setStatus] = useState({ type: '', message: '' })
   const [saving, setSaving] = useState(false)
 
@@ -57,6 +58,17 @@ export default function ProfilePage() {
     try {
       setStatus({ type: '', message: '' })
       const payload = { ...form }
+      const emailChanged = (form.email || '') !== (profile?.email || '')
+      if (emailChanged) {
+        if (!oldPassword) {
+          setStatus({ type: 'error', message: 'Enter your current password to change your email address.' })
+          setSaving(false)
+          return
+        }
+        payload.old_password = oldPassword
+      } else {
+        delete payload.email
+      }
       if (avatarFile) {
         payload.avatar = avatarDataUrl
       }
@@ -65,11 +77,13 @@ export default function ProfilePage() {
       await updateAuth({ ...form, avatar: payload.avatar })
       setEditMode(false)
       setAvatarFile(null)
+      setOldPassword('')
       setStatus({ type: 'success', message: 'Profile updated successfully.' })
     } catch (error) {
+      const data = error?.response?.data
       setStatus({
         type: 'error',
-        message: error?.response?.data?.detail || error.message || 'Unable to update profile.',
+        message: data?.error || data?.detail || error.message || 'Unable to update profile.',
       })
     } finally {
       setSaving(false)
@@ -85,6 +99,7 @@ export default function ProfilePage() {
       })
       setAvatarDataUrl(profile.avatar || null)
       setAvatarFile(null)
+      setOldPassword('')
     }
     setEditMode(false)
   }
@@ -207,6 +222,20 @@ export default function ProfilePage() {
                   </div>
                 )}
               </div>
+
+              {editMode && form.email !== (profile?.email || '') && (
+                <div>
+                  <label className="block text-sm font-medium text-gray-500 mb-2">Current Password</label>
+                  <input
+                    type="password"
+                    value={oldPassword}
+                    onChange={(e) => setOldPassword(e.target.value)}
+                    placeholder="Required to change email"
+                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+                  />
+                  <p className="text-xs text-gray-400 mt-1">Your current password is required to change your email address.</p>
+                </div>
+              )}
             </div>
           </div>
         </div>

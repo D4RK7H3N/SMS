@@ -226,7 +226,7 @@ function createMainWindow() {
   })
 
   if (isDev) {
-    mainWindow.webContents.openDevTools({ mode: 'detach' })
+    mainWindow.webContents.openDevTools({ mode: 'false' })
   }
 
   return mainWindow

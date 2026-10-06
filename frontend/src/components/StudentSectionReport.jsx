@@ -19,6 +19,22 @@ const StudentSectionReport = forwardRef(({ students, filters, schoolName }, ref)
     return now.getMonth() >= 5 ? `${year} - ${year + 1}` : `${year - 1} - ${year}`
   }
 
+  const getTrackStrandCourse = (student) => {
+    const lt = student.level_type
+    if (lt === 'BUN' || lt === 'COL') {
+      return student.course || student.course_name || student.track_strand || student.strand_name || ''
+    }
+    return student.track_strand || student.strand_name || ''
+  }
+
+  // Derive the printed strand/course line from the section's own students
+  const studentStrands = [...new Set(students.map(getTrackStrandCourse).filter(Boolean))]
+  const isCourseLevel = students.length > 0 && students.every(s => s.level_type === 'BUN' || s.level_type === 'COL')
+  const strandHeader = isCourseLevel ? 'Course' : 'Track/Strand'
+  const strandDisplay = studentStrands.length > 0
+    ? studentStrands.join(' / ')
+    : (filters?.strand || (isCourseLevel ? 'All Courses' : 'All Tracks/Strands'))
+
   const getGradeYear = (student) => {
     const lt = student.level_type
     if (lt === 'SHS') return student.shs_grade ? `Grade ${student.shs_grade}` : student.grade || 'N/A'
@@ -30,84 +46,92 @@ const StudentSectionReport = forwardRef(({ students, filters, schoolName }, ref)
   }
 
   return (
-    <div ref={ref} className="print-report" style={{ fontFamily: 'Arial, sans-serif', fontSize: '12px', lineHeight: 1.4, color: '#000', background: '#fff', padding: '20px', maxWidth: '210mm' }}>
-      <div className="flex items-center justify-center gap-4 mb-8 pb-4 border-b-[3px] border-gray-700">
-        <div className="w-14 h-14 flex-shrink-0">
+    <div ref={ref} className="print-report" style={{ fontFamily: 'Arial, sans-serif', fontSize: '10px', lineHeight: 1.25, color: '#000', background: '#fff', padding: '4mm' }}>
+      <div className="flex items-center justify-center gap-3 mb-4 pb-2 border-b-2 border-gray-300">
+        <div className="w-10 h-10 flex-shrink-0">
           {!imgError && config?.logo ? (
             <img src={config.logo} alt="School Logo" className="w-full h-full object-contain"
               onError={() => setImgError(true)} />
           ) : (
-            <div className="w-full h-full flex items-center justify-center bg-blue-600 text-white text-xl font-bold rounded">
+            <div className="w-full h-full flex items-center justify-center bg-blue-600 text-white text-lg font-bold rounded">
               {(config?.school_name || 'S')[0]}
             </div>
           )}
         </div>
         <div className="text-center">
-          <p className="text-xl font-bold uppercase mb-1" style={{ color: '#000' }}>{name}</p>
-          <p className="text-base font-bold my-2" style={{ color: '#000' }}>CLASS SECTION LIST</p>
-          <p className="text-xs" style={{ color: '#666' }}>School Year: {getSchoolYear()}</p>
+          <p className="text-sm font-bold uppercase" style={{ color: '#000' }}>{name}</p>
+          <p className="text-xs font-bold" style={{ color: '#000' }}>CLASS STUDENT LIST</p>
+          <p className="text-[9px]" style={{ color: '#333' }}>School Year: {getSchoolYear()}</p>
         </div>
       </div>
 
-      <div className="bg-gray-50 p-4 rounded mb-6 border-l-4 border-blue-500">
-        <div className="grid grid-cols-2 gap-2 text-xs">
-          <div><span className="font-bold">Section:</span> {filters?.section || 'All Sections'}</div>
-          <div><span className="font-bold">Track/Strand:</span> {filters?.strand || 'All Tracks/Strands'}</div>
-          <div><span className="font-bold">Grade Level:</span> {filters?.gradeLevel || 'All Grade Levels'}</div>
-          <div><span className="font-bold">Total Students:</span> {students.length}</div>
+      <div className="p-2 rounded mb-3 border-l-2 border-gray-400" style={{ background: '#f5f5f5' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px', fontSize: '9px' }}>
+          <div><strong>Section:</strong> {filters?.section || 'All Sections'}</div>
+          <div><strong>{strandHeader}:</strong> {strandDisplay}</div>
+          <div><strong>Grade Level:</strong> {filters?.gradeLevel || 'All Grade Levels'}</div>
+          <div><strong>Total Students:</strong> {students.length}</div>
         </div>
       </div>
 
-      <table className="w-full border-collapse mb-8" style={{ fontSize: '11px' }}>
+      <table className="w-full border-collapse mb-4" style={{ fontSize: '9px' }}>
         <thead>
-          <tr className="bg-gray-800 text-white">
-            <th className="border border-gray-300 px-2 py-2.5 text-center font-bold w-[5%]">No.</th>
-            <th className="border border-gray-300 px-2 py-2.5 text-left font-bold w-[15%]">LRN</th>
-            <th className="border border-gray-300 px-2 py-2.5 text-left font-bold w-[35%]">Full Name</th>
-            <th className="border border-gray-300 px-2 py-2.5 text-left font-bold w-[30%]">Grade/Year</th>
+          <tr style={{ background: '#f0f0f0', color: '#000' }}>
+            <th className="border border-gray-400 px-1 py-1 text-center font-bold" style={{ width: '4%' }}>No.</th>
+            <th className="border border-gray-400 px-1 py-1 text-left font-bold" style={{ width: '13%' }}>LRN</th>
+            <th className="border border-gray-400 px-1 py-1 text-left font-bold" style={{ width: '31%' }}>Full Name</th>
+            <th className="border border-gray-400 px-1 py-1 text-left font-bold" style={{ width: '8%' }}>Gender</th>
+            <th className="border border-gray-400 px-1 py-1 text-left font-bold" style={{ width: '12%' }}>Grade/Year</th>
+            <th className="border border-gray-400 px-1 py-1 text-left font-bold" style={{ width: '20%' }}>{strandHeader}</th>
+            <th className="border border-gray-400 px-1 py-1 text-left font-bold" style={{ width: '12%' }}>Contact No.</th>
           </tr>
         </thead>
         <tbody>
           {students.map((s, i) => (
-            <tr key={s.id} className={i % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
-              <td className="border border-gray-300 px-2 py-2.5 text-center" style={{ color: '#000' }}>{i + 1}</td>
-              <td className="border border-gray-300 px-2 py-2.5" style={{ color: '#000' }}>{s.lrn || s.student_id || 'N/A'}</td>
-              <td className="border border-gray-300 px-2 py-2.5 font-medium" style={{ color: '#000' }}>
+            <tr key={s.id} style={{ background: i % 2 === 0 ? '#fff' : '#fafafa' }}>
+              <td className="border border-gray-400 px-1 py-0.5 text-center" style={{ color: '#000' }}>{i + 1}</td>
+              <td className="border border-gray-400 px-1 py-0.5" style={{ color: '#000' }}>{s.lrn || s.student_id || 'N/A'}</td>
+              <td className="border border-gray-400 px-1 py-0.5 font-medium" style={{ color: '#000' }}>
                 {s.last_name?.toUpperCase()}, {s.first_name} {s.middle_name ? `${s.middle_name.charAt(0)}.` : ''}
               </td>
-              <td className="border border-gray-300 px-2 py-2.5" style={{ color: '#000' }}>{getGradeYear(s)}</td>
+              <td className="border border-gray-400 px-1 py-0.5" style={{ color: '#000' }}>{s.gender || ''}</td>
+              <td className="border border-gray-400 px-1 py-0.5" style={{ color: '#000' }}>{getGradeYear(s)}</td>
+              <td className="border border-gray-400 px-1 py-0.5" style={{ color: '#000' }}>{getTrackStrandCourse(s)}</td>
+              <td className="border border-gray-400 px-1 py-0.5" style={{ color: '#000' }}>{s.contact_number || s.contact || ''}</td>
             </tr>
           ))}
           {students.length === 0 && (
             <tr>
-              <td colSpan={4} className="border border-gray-300 py-10 text-center text-gray-400 italic">No students found.</td>
+              <td colSpan={7} className="border border-gray-400 py-6 text-center italic" style={{ color: '#888' }}>No students found.</td>
             </tr>
           )}
         </tbody>
       </table>
 
-      <div className="mt-10 pt-5 border-t border-gray-300">
-        <div className="flex justify-between mt-16 gap-10">
+      <div className="pt-3 border-t border-gray-300">
+        <div className="flex justify-between mt-10 gap-6">
           <div className="flex-1 text-center">
-            <div className="border-t-2 border-gray-700 pt-2 text-xs font-bold">Adviser</div>
-            <p className="text-[10px] text-gray-500 mt-1">Name and Signature</p>
+            <div className="border-t border-gray-600 pt-1 text-[9px] font-bold">Adviser</div>
+            <p className="text-[8px]" style={{ color: '#666' }}>Name and Signature</p>
           </div>
           <div className="flex-1 text-center">
-            <div className="border-t-2 border-gray-700 pt-2 text-xs font-bold">Department Head</div>
-            <p className="text-[10px] text-gray-500 mt-1">Name and Signature</p>
+            <div className="border-t border-gray-600 pt-1 text-[9px] font-bold">Department Head</div>
+            <p className="text-[8px]" style={{ color: '#666' }}>Name and Signature</p>
           </div>
           <div className="flex-1 text-center">
-            <div className="border-t-2 border-gray-700 pt-2 text-xs font-bold">Principal/Director</div>
-            <p className="text-[10px] text-gray-500 mt-1">Name and Signature</p>
+            <div className="border-t border-gray-600 pt-1 text-[9px] font-bold">Principal/Director</div>
+            <p className="text-[8px]" style={{ color: '#666' }}>Name and Signature</p>
           </div>
         </div>
-        <p className="text-center text-[10px] text-gray-400 mt-8">Document generated on {formatDate()}</p>
+        <p className="text-center text-[8px] mt-4" style={{ color: '#888' }}>Document generated on {formatDate()}</p>
       </div>
 
       <style>{`
         @media print {
-          .print-report { padding: 0 !important; margin: 0 !important; }
+          @page { size: 8.5in 13in portrait; margin: 10mm; }
+          .print-report { padding: 0 !important; margin: 0 !important; font-size: 10px !important; }
           .print-report * { color: #000 !important; }
+          .print-report th, .print-report td { font-size: 9px !important; padding: 2px 4px !important; }
           body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
         }
       `}</style>

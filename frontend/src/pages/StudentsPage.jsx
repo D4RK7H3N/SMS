@@ -4,13 +4,21 @@ import ActionButton from '../components/ActionButton'
 import StatusBadge from '../components/StatusBadge'
 import LoadingSpinner from '../components/LoadingSpinner'
 import ErrorMessage from '../components/ErrorMessage'
-import { Search, Download, Users, MoreHorizontal, Loader2, Printer, X, Filter, ChevronDown, Pencil, Trash2, Eye, AlertCircle, Check, ChevronLeft, ChevronRight, Calendar, CreditCard, BookOpen, User, Phone, Mail, MapPin, Shield, Upload } from 'lucide-react'
+import { Search, Download, Users, MoreHorizontal, Loader2, Printer, X, Filter, ChevronDown, Pencil, Trash2, Eye, AlertCircle, Check, ChevronLeft, ChevronRight, Calendar, CreditCard, BookOpen, User, Phone, Mail, MapPin, Shield, Upload, UserMinus } from 'lucide-react'
 import PesoSign from '../components/PesoSign'
-import { studentsAPI, academicAPI, financeAPI } from '../services/api'
+import { studentsAPI, academicAPI, financeAPI, dropoutAPI } from '../services/api'
 
 const ITEMS_PER_PAGE = 20
 
-const gradeLevels = ['Grade 11', 'Grade 12', '1st Year Tesda Accredited', '2nd Year Tesda Accredited']
+const gradeLevels = ['Grade 11', 'Grade 12', '1st Year Bundled', '2nd Year Bundled']
+const formatGradeLevel = (grade) => {
+  if (!grade) return 'N/A'
+  if (grade === 'Grade 11') return '11'
+  if (grade === 'Grade 12') return '12'
+  if (grade === '1st Year Tesda Accredited' || grade === '1st Year Bundled') return 'BUN-1st'
+  if (grade === '2nd Year Tesda Accredited' || grade === '2nd Year Bundled') return 'BUN-2nd'
+  return grade
+}
 const genderOptions = ['Male', 'Female']
 const paymentMethods = ['Cash', 'GCash', 'Bank Transfer']
 
@@ -54,6 +62,9 @@ export default function StudentsPage() {
 
   const [deleteConfirm, setDeleteConfirm] = useState(null)
   const [deleting, setDeleting] = useState(false)
+  const [dropoutConfirm, setDropoutConfirm] = useState(null)
+  const [dropoutReason, setDropoutReason] = useState('Financial')
+  const [droppingOut, setDroppingOut] = useState(false)
 
   const [uploadDialog, setUploadDialog] = useState(false)
   const [uploadFile, setUploadFile] = useState(null)
@@ -103,7 +114,12 @@ export default function StudentsPage() {
         (s.lrn || '').toLowerCase().includes(searchLower)
       )
     }
-    if (selectedGrade) filtered = filtered.filter(s => s.current_grade_level === selectedGrade || s.grade === selectedGrade)
+    if (selectedGrade) {
+      const aliases = [selectedGrade]
+      if (selectedGrade === '1st Year Bundled') aliases.push('1st Year Tesda Accredited')
+      if (selectedGrade === '2nd Year Bundled') aliases.push('2nd Year Tesda Accredited')
+      filtered = filtered.filter(s => aliases.includes(s.current_grade_level) || aliases.includes(s.grade))
+    }
     if (selectedSection) filtered = filtered.filter(s => s.section === selectedSection)
     if (selectedTrack) filtered = filtered.filter(s => s.track_strand === selectedTrack || s.strand_name === selectedTrack)
     setFilteredStudents(filtered)
@@ -344,12 +360,32 @@ export default function StudentsPage() {
     }
   }
 
+  const handleDropout = async (student) => {
+    if (droppingOut) return
+    setDroppingOut(true)
+    try {
+      await Promise.all([
+        studentsAPI.patch(student.id, { status: 'Drop-out' }),
+        dropoutAPI.create({ student: student.id, dropout_date: new Date().toISOString().split('T')[0], reason: dropoutReason })
+      ])
+      setDropoutConfirm(null)
+      setDropoutReason('Financial')
+      showToast(`${student.first_name} ${student.last_name} marked as dropout`)
+      fetchData()
+    } catch (err) {
+      console.error('Dropout error:', err)
+      showToast('Failed to mark student as dropout', 'error')
+    } finally {
+      setDroppingOut(false)
+    }
+  }
+
   const handleExport = () => {
     const headers = ['LRN', 'Last Name', 'First Name', 'Middle Name', 'Grade', 'Section', 'Strand', 'Status']
     const csvContent = [headers.join(','),
       ...filteredStudents.map(s => [
         s.lrn || '', s.last_name || '', s.first_name || '', s.middle_name || '',
-        s.current_grade_level || s.grade || '', s.section || '',
+        formatGradeLevel(s.current_grade_level || s.grade), s.section || '',
         s.track_strand || s.strand_name || '', s.status || ''
       ].map(v => `"${v}"`).join(','))
     ].join('\n')
@@ -514,7 +550,7 @@ export default function StudentsPage() {
                         <span className="font-mono text-xs bg-gray-100 px-2 py-1 rounded-lg text-gray-600">{student.lrn || 'N/A'}</span>
                       </td>
                       <td className="px-4 py-3.5">
-                        <span className="font-medium text-gray-800">{student.current_grade_level || student.grade || 'N/A'}</span>
+                        <span className="font-medium text-gray-800">{formatGradeLevel(student.current_grade_level || student.grade)}</span>
                         {student.section && <span className="text-gray-400 text-xs ml-1">- {student.section}</span>}
                       </td>
                       <td className="px-4 py-3.5 hidden sm:table-cell text-gray-600">{student.track_strand || student.strand_name || 'N/A'}</td>
@@ -527,6 +563,9 @@ export default function StudentsPage() {
                           </button>
                           <button onClick={() => handleOpenEdit(student)} className="p-2 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-gray-600 transition-colors" title="Edit">
                             <Pencil size={15} />
+                          </button>
+                          <button onClick={() => { setDropoutConfirm(student); setDropoutReason('Financial') }} className="p-2 hover:bg-orange-50 rounded-lg text-orange-600 transition-colors" title="Mark as Dropout">
+                            <UserMinus size={15} />
                           </button>
                           <button onClick={() => setDeleteConfirm(student)} className="p-2 hover:bg-red-50 rounded-lg text-red-600 transition-colors" title="Delete">
                             <Trash2 size={15} />
@@ -733,7 +772,7 @@ export default function StudentsPage() {
                     <div className="flex items-center gap-2 text-sm">
                       <BookOpen size={14} className="text-gray-400" />
                       <span className="text-gray-500">Grade:</span>
-                      <span className="font-medium text-gray-800">{viewStudent.current_grade_level || viewStudent.grade || 'N/A'}</span>
+                      <span className="font-medium text-gray-800">{formatGradeLevel(viewStudent.current_grade_level || viewStudent.grade)}</span>
                     </div>
                     <div className="flex items-center gap-2 text-sm">
                       <Shield size={14} className="text-gray-400" />
@@ -1031,6 +1070,39 @@ export default function StudentsPage() {
         </div>
       )}
 
+      {dropoutConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => { setDropoutConfirm(null); setDropoutReason('Financial') }} />
+          <div className="relative bg-white rounded-2xl shadow-2xl p-6 z-10 w-full max-w-sm">
+            <div className="w-14 h-14 bg-orange-100 rounded-2xl flex items-center justify-center mb-4 mx-auto">
+              <UserMinus size={24} className="text-orange-600" />
+            </div>
+            <h2 className="text-lg font-semibold text-gray-900 text-center mb-2">Mark as Dropout?</h2>
+            <p className="text-sm text-gray-500 text-center mb-4">
+              Mark <strong>{dropoutConfirm.first_name} {dropoutConfirm.last_name}</strong> as a dropout student.
+            </p>
+            <div className="mb-4">
+              <label className="block text-xs font-medium text-gray-500 mb-1">Reason</label>
+              <select value={dropoutReason} onChange={(e) => setDropoutReason(e.target.value)}
+                className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900">
+                <option value="Financial">Financial</option>
+                <option value="Personal">Personal</option>
+                <option value="Academic">Academic</option>
+                <option value="Health">Health</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div className="flex gap-3">
+              <button onClick={() => { setDropoutConfirm(null); setDropoutReason('Financial') }} className="flex-1 px-4 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-xl transition-colors">Cancel</button>
+              <button onClick={() => handleDropout(dropoutConfirm)} disabled={droppingOut}
+                className="flex-1 px-4 py-2.5 text-sm font-medium text-white bg-orange-600 hover:bg-orange-700 rounded-xl transition-colors disabled:opacity-50 flex items-center justify-center gap-2">
+                {droppingOut ? <Loader2 size={16} className="animate-spin" /> : <UserMinus size={16} />} Mark as Dropout
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {deleteConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={() => setDeleteConfirm(null)} />
@@ -1054,7 +1126,7 @@ export default function StudentsPage() {
       )}
 
       {toast && (
-        <div className={`fixed bottom-6 right-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'}`}>
+        <div className={`fixed bottom-6 left-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'}`}>
           {toast.type === 'error' ? <AlertCircle size={16} /> : <Check size={16} />}
           {toast.message}
         </div>

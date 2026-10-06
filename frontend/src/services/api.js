@@ -1,17 +1,19 @@
 import axios from 'axios'
+import { startRequestLoading, endRequestLoading } from '../context/LoadingContext'
+import { storage } from './storage'
 
 const BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '')
 
-const storage = {
-  get(key) {
-    try { return localStorage.getItem(key) } catch { return null }
-  },
-  set(key, value) {
-    try { localStorage.setItem(key, value) } catch { /* noop */ }
-  },
-  remove(key) {
-    try { localStorage.removeItem(key) } catch { /* noop */ }
-  }
+/**
+ * Resolves a root-relative asset path (e.g. "/media/...") against the API
+ * origin. Prefers the live axios baseURL so runtime overrides via
+ * setBaseURL() are respected.
+ */
+export const resolveAssetUrl = (path) => {
+  if (typeof path !== 'string' || !path) return path
+  if (!path.startsWith('/') || path.startsWith('//')) return path
+  const base = String(apiClient.defaults.baseURL || BASE_URL).replace(/\/+$/, '')
+  return base ? `${base}${path}` : path
 }
 
 let logoutCallback = null
@@ -33,8 +35,9 @@ const apiClient = axios.create({
 })
 
 apiClient.interceptors.request.use(
-  (config) => {
-    const token = storage.get('authToken')
+  async (config) => {
+    startRequestLoading()
+    const token = await storage.get('authToken')
     if (token) {
       config.headers.Authorization = `Token ${token}`
     }
@@ -44,8 +47,12 @@ apiClient.interceptors.request.use(
 )
 
 apiClient.interceptors.response.use(
-  (response) => response,
-  (error) => {
+  (response) => {
+    endRequestLoading()
+    return response
+  },
+  async (error) => {
+    endRequestLoading()
     if (!error.response) {
       return Promise.reject(new Error('Cannot connect to server.'))
     }
@@ -55,15 +62,13 @@ apiClient.interceptors.response.use(
     if (error.response?.status === 401 && !originalRequest._retry) {
       originalRequest._retry = true
 
-      storage.remove('authToken')
-      storage.remove('user')
+      await storage.remove('authToken')
+      await storage.remove('user')
 
       if (logoutCallback) {
         logoutCallback()
-      } else if (window.location.protocol === 'file:') {
-        window.location.hash = '#/login'
       } else {
-        window.location.href = '/login'
+        window.location.hash = '#/login'
       }
     }
 
@@ -73,16 +78,55 @@ apiClient.interceptors.response.use(
 
 const data = (promise) => promise.then((r) => r.data)
 
+// The API paginates list endpoints (50/page). Most screens need the whole set
+// to build lookups (student names, balances), so transparently follow `next`
+// and hand back a single flat array. Every existing call site already copes
+// with `Array.isArray(x) ? x : x.results`.
+const MAX_AUTO_PAGES = 40
+
+const isPaginated = (body) =>
+  body && typeof body === 'object' && Array.isArray(body.results) && 'count' in body
+
+async function fetchAllPages(response) {
+  let body = response.data
+  let pages = 1
+  while (isPaginated(body) && body.next && pages < MAX_AUTO_PAGES) {
+    // eslint-disable-next-line no-await-in-loop
+    const next = await apiClient.get(body.next, { headers: response.config.headers })
+    if (!isPaginated(next.data)) break
+    body = { ...next.data, results: [...body.results, ...next.data.results] }
+    pages += 1
+  }
+  return isPaginated(body) ? body.results : body
+}
+
+apiClient.interceptors.response.use((response) => {
+  if (response.config?.method === 'get' && isPaginated(response.data)) {
+    return fetchAllPages(response).then((results) => {
+      response.data = results
+      return response
+    })
+  }
+  return response
+})
+
 // Auth APIs (return full response for AuthContext compatibility)
 export const authAPI = {
   login: (username, password) => apiClient.post('/api/auth/login/', { username, password }),
-  logout: () => {
-    storage.remove('authToken')
-    storage.remove('user')
+  logout: async () => {
+    // Revoke the token server-side first. DRF tokens do not expire, so
+    // clearing localStorage alone leaves a working credential behind.
+    try {
+      await apiClient.post('/api/auth/logout/')
+    } catch {
+      // Network/server failure must not block local sign-out.
+    }
+    await storage.remove('authToken')
+    await storage.remove('user')
   },
-  getProfile: () => apiClient.get('/api/auth/profile/'),
-  updateProfile: (data) => apiClient.patch('/api/auth/update_profile/', data),
-  changePassword: (data) => apiClient.post('/api/auth/change-password/', data),
+  getProfile: () => data(apiClient.get('/api/auth/profile/')),
+  updateProfile: (payload) => data(apiClient.patch('/api/auth/update_profile/', payload)),
+  changePassword: (payload) => data(apiClient.post('/api/auth/change-password/', payload)),
 }
 
 // Student APIs
@@ -105,6 +149,15 @@ export const studentsAPI = {
   bulkUpload: (formData) => data(apiClient.post('/api/students/bulk_upload/', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
   })),
+}
+
+// Dropout API
+export const dropoutAPI = {
+  create: (d) => data(apiClient.post('/api/dropouts/', d)),
+  getAll: () => data(apiClient.get('/api/dropouts/')),
+  getById: (id) => data(apiClient.get(`/api/dropouts/${id}/`)),
+  reinstate: (id) => data(apiClient.post(`/api/dropouts/${id}/reinstate/`)),
+  delete: (id) => data(apiClient.delete(`/api/dropouts/${id}/`)),
 }
 
 // Academic APIs

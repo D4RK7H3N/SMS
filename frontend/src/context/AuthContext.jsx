@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect } from 'react'
 import { authAPI } from '../services/api'
+import { storage } from '../services/storage'
 
 const AuthContext = createContext(null)
 
@@ -23,18 +24,22 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    const storedUser = localStorage.getItem('user')
-    const token = localStorage.getItem('authToken')
+    let cancelled = false
+    ;(async () => {
+      const storedUser = await storage.get('user')
+      const token = await storage.get('authToken')
 
-    if (storedUser && token) {
-      try {
-        setUser(enrichUser(JSON.parse(storedUser)))
-      } catch {
-        localStorage.removeItem('authToken')
-        localStorage.removeItem('user')
+      if (storedUser && token) {
+        try {
+          if (!cancelled) setUser(enrichUser(JSON.parse(storedUser)))
+        } catch {
+          await storage.remove('authToken')
+          await storage.remove('user')
+        }
       }
-    }
-    setLoading(false)
+      if (!cancelled) setLoading(false)
+    })()
+    return () => { cancelled = true }
   }, [])
 
   const login = async (username, password) => {
@@ -42,10 +47,10 @@ export function AuthProvider({ children }) {
       const response = await authAPI.login(username, password)
       const { token, user: userData } = response.data
 
-      localStorage.setItem('authToken', token)
+      await storage.set('authToken', token)
 
       const enriched = enrichUser(userData)
-      localStorage.setItem('user', JSON.stringify(enriched))
+      await storage.set('user', JSON.stringify(enriched))
       setUser(enriched)
 
       return { success: true, user: enriched }
@@ -57,14 +62,14 @@ export function AuthProvider({ children }) {
     }
   }
 
-  const logout = () => {
-    authAPI.logout()
+  const logout = async () => {
+    await authAPI.logout()
     setUser(null)
 
     const isFile = window.location.protocol === 'file:'
     window.location.href = isFile
       ? window.location.pathname + '#/login'
-      : '/login'
+      : '#/login'
   }
 
   const updateProfile = async (profileData) => {
@@ -80,7 +85,7 @@ export function AuthProvider({ children }) {
       }
       const enriched = enrichUser(updatedUser)
       setUser(enriched)
-      localStorage.setItem('user', JSON.stringify(enriched))
+      await storage.set('user', JSON.stringify(enriched))
       return { success: true, data }
     } catch (error) {
       return { success: false, error: error.message }

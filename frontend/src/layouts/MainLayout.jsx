@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate, useLocation, NavLink } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useSchoolConfig } from '../contexts/SchoolConfigContext'
+import { useNotification } from '../context/NotificationContext'
 import {
   Settings,
   Menu,
@@ -9,19 +10,15 @@ import {
   Users,
   LayoutGrid,
   Clock,
-  GitBranch,
-  BookOpen,
   UserPlus,
   UserMinus,
   Receipt,
   GraduationCap,
   TrendingUp,
-  ShoppingCart,
   CreditCard,
   ClipboardCheck,
   Award,
   Bus,
-  Bed,
   Package,
   Building,
   User,
@@ -31,6 +28,9 @@ import {
   GraduationCap as SchoolIcon,
   Home,
   ArrowRight,
+  Bell,
+  Check,
+  AlertTriangle,
 } from 'lucide-react'
 
 const navigationGroups = [
@@ -38,16 +38,17 @@ const navigationGroups = [
     label: 'MAIN',
     items: [
       { path: '/', label: 'Dashboard', icon: Home },
+      { path: '/cashier', label: 'Cashier', icon: Receipt },
+      { path: '/students', label: 'Students', icon: Users },
+      { path: '/enroll', label: 'Enroll', icon: UserPlus },
+      { path: '/sections', label: 'Section', icon: LayoutGrid },
+      { path: '/tuition', label: 'Tuition', icon: GraduationCap },
+      { path: '/revenue', label: 'Revenue', icon: TrendingUp },
     ]
   },
   {
     label: 'STUDENT',
     items: [
-      { path: '/students', label: 'Students', icon: Users },
-      { path: '/sections', label: 'Sections', icon: LayoutGrid },
-      { path: '/tracks', label: 'Tracks', icon: GitBranch },
-      { path: '/courses', label: 'Courses', icon: BookOpen },
-      { path: '/enroll', label: 'Enroll', icon: UserPlus },
       { path: '/promotion', label: 'Promotion', icon: ArrowRight },
       { path: '/dropouts', label: 'Dropouts', icon: UserMinus },
     ]
@@ -55,11 +56,7 @@ const navigationGroups = [
   {
     label: 'FINANCE',
     items: [
-      { path: '/cashier', label: 'Cashier', icon: Receipt },
-      { path: '/tuition', label: 'Tuition', icon: GraduationCap },
-      { path: '/revenue', label: 'Revenue', icon: TrendingUp },
       { path: '/pending-payments', label: 'Pending', icon: Clock },
-      { path: '/sales', label: 'Sales', icon: ShoppingCart },
     ]
   },
   {
@@ -68,12 +65,6 @@ const navigationGroups = [
       { path: '/assessments', label: 'Assessments', icon: ClipboardCheck },
       { path: '/graduation', label: 'Graduation', icon: Award },
       { path: '/tours', label: 'Tours', icon: Bus },
-    ]
-  },
-  {
-    label: 'FACILITIES',
-    items: [
-      { path: '/dorm', label: 'Dorm', icon: Bed },
     ]
   },
   {
@@ -101,10 +92,12 @@ export default function MainLayout({ children }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false)
+  const [showNotifications, setShowNotifications] = useState(false)
   const navigate = useNavigate()
   const location = useLocation()
   const { user, logout } = useAuth()
-  const { schoolName, schoolShortName, schoolLogo } = useSchoolConfig()
+  const { config, schoolName, schoolShortName, schoolLogo } = useSchoolConfig()
+  const { notifications, unreadCount, markAsRead, markAllAsRead, dismissNotification, clearAll } = useNotification()
 
   const visibleGroups = filterGroups(navigationGroups, user)
   const role = user?.role || (user?.is_superuser ? 'admin' : user?.is_staff ? 'staff' : 'user')
@@ -173,6 +166,69 @@ export default function MainLayout({ children }) {
                 )}
               </div>
             </div>
+            <div className="relative">
+              <button
+                onClick={() => setShowNotifications(!showNotifications)}
+                className="relative p-2 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all duration-200"
+                title="Notifications"
+              >
+                <Bell size={18} />
+                {unreadCount > 0 && (
+                  <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-red-500 text-white text-[9px] font-bold rounded-full flex items-center justify-center">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {showNotifications && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setShowNotifications(false)} />
+                  <div className="absolute right-0 top-full mt-2 w-80 bg-white rounded-2xl shadow-2xl border border-gray-100 z-50 max-h-96 flex flex-col">
+                    <div className="flex items-center justify-between px-4 py-3 border-b border-gray-100 shrink-0">
+                      <h3 className="text-sm font-semibold text-gray-900">Notifications</h3>
+                      <div className="flex gap-1">
+                        {notifications.length > 0 && (
+                          <>
+                            <button onClick={markAllAsRead} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-blue-600" title="Mark all read">
+                              <Check size={14} />
+                            </button>
+                            <button onClick={clearAll} className="p-1.5 hover:bg-gray-100 rounded-lg text-gray-400 hover:text-red-600 text-xs font-medium">Clear</button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    <div className="overflow-y-auto flex-1">
+                      {notifications.length === 0 ? (
+                        <div className="py-10 text-center">
+                          <Bell size={24} className="mx-auto text-gray-300 mb-2" />
+                          <p className="text-sm text-gray-400">No notifications yet</p>
+                        </div>
+                      ) : (
+                        notifications.map((n) => (
+                          <div key={n.id}
+                            className={`px-4 py-3 border-b border-gray-50 hover:bg-gray-50 cursor-pointer transition-colors ${!n.read ? 'bg-blue-50/50' : ''}`}
+                            onClick={() => { markAsRead(n.id); setShowNotifications(false) }}
+                          >
+                            <div className="flex items-start gap-3">
+                              <div className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${n.type === 'error' || n.type === 'warning' ? 'bg-red-500' : n.type === 'info' ? 'bg-blue-500' : 'bg-green-500'}`} />
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs font-semibold text-gray-900 truncate">{n.title}</p>
+                                <p className="text-xs text-gray-500 line-clamp-2">{n.message}</p>
+                                <p className="text-[10px] text-gray-400 mt-0.5">{n.time}</p>
+                              </div>
+                              <button onClick={(e) => { e.stopPropagation(); dismissNotification(n.id) }} className="p-0.5 hover:bg-gray-200 rounded text-gray-300 hover:text-gray-500 shrink-0">
+                                <X size={12} />
+                              </button>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
             <button
               onClick={() => setShowLogoutConfirm(true)}
               className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-xl transition-all duration-200"
@@ -296,6 +352,14 @@ export default function MainLayout({ children }) {
           sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-64'
         }`}
       >
+        {config?.maintenance_mode && (
+          <div className="no-print sticky top-0 z-30 bg-amber-50 border-b border-amber-200 px-4 py-2.5 flex items-center gap-2 text-amber-800 text-sm">
+            <AlertTriangle size={16} className="shrink-0 text-amber-600" />
+            <span className="font-medium">
+              {config.maintenance_message || 'The system is currently under maintenance.'}
+            </span>
+          </div>
+        )}
         <div className="p-4 sm:p-6 lg:p-8">
           {children}
         </div>

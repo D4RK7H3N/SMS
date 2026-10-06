@@ -20,7 +20,10 @@
     "build:win:x86": "npm run build && electron-builder --win --ia32",
     "dist": "npm run build && electron-builder --win",
     "pack": "electron-builder --dir",
-    "gen-icons": "node scripts/generate-icons.cjs"
+    "gen-icons": "node scripts/generate-icons.cjs",
+    "deploy": "npm run build && wrangler deploy",
+    "deploy:frontend": "npm run build && wrangler deploy --name frontend",
+    "cf:whoami": "wrangler whoami"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.0",
@@ -32,7 +35,8 @@
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-router-dom": "^6.14.2",
-    "react-to-print": "^3.3.0"
+    "react-to-print": "^3.3.0",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@types/react": "^18.2.0",

@@ -79,9 +79,11 @@ router.register(r"sections", SectionViewSet, basename="sections")
 router.register(r"dropouts", DropoutViewSet, basename="dropouts")
 
 from .updates_view import serve_update_file
+from .health import health_check
 
 urlpatterns = [
     path("", include(router.urls)),
+    path("health/", health_check, name="health-check"),
     path("school-config/", include("school_config.urls")),
     # App updates endpoint
     path("updates/<str:filename>", serve_update_file, name="serve-update-file"),

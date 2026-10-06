@@ -10,7 +10,7 @@ const getProcessorName = () => {
   try {
     const raw = storage.getSync('user')
     const user = raw ? JSON.parse(raw) : null
-    return user?.username || 'Cashier'
+    return [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.username || 'Cashier'
   } catch {
     return 'Cashier'
   }
@@ -30,9 +30,12 @@ const Receipt = forwardRef(({ data, type = 'thermal' }, ref) => {
     minute: '2-digit',
   })
 
-  const schoolName = data?.schoolName || config?.school_name?.toUpperCase() || 'MANAGEMENT SYSTEM'
-  const schoolAddress = data?.schoolAddress || (config ? [config.address_line1, config.city, config.province].filter(Boolean).join(', ') : 'Philippines')
-  const schoolContact = data?.schoolContact || config?.phone_number || 'N/A'
+  const schoolName = data?.schoolName || config?.school_name?.toUpperCase() || 'USAT COLLEGE SAGAY CITY INC.'
+  const schoolAddress = data?.schoolAddress || (config?.address_line1 ? [config.address_line1, config.city, config.province].filter(Boolean).join(', ') : 'National Highway, Pob 1, Sagay City, Neg, Occ.')
+  const schoolContact = data?.schoolContact || (config?.phone_number || config?.email
+    ? [config?.phone_number && `Tel. No. ${config.phone_number}`, config?.email && `Email ${config.email}`].filter(Boolean).join(' / ')
+    : 'Tel. No. 034-722-8905 / Email usat1985@yahoo.com')
+  const assistedBy = data?.assistedBy || data?.cashier || data?.received_by || getProcessorName()
 
   const isFullyPaid = data?.balance !== undefined ? parseFloat(data.balance) <= 0 : false
   const previousBalance = data?.previousBalance !== undefined
@@ -41,28 +44,33 @@ const Receipt = forwardRef(({ data, type = 'thermal' }, ref) => {
 
   if (type === 'official') {
     return (
-      <div ref={ref} className="official-receipt print-longbond bg-white p-8 max-w-3xl mx-auto">
-        <div className="flex items-start justify-between mb-8">
-          <div className="w-20 h-20 border-2 border-gray-400 rounded-full flex items-center justify-center overflow-hidden">
+      <div ref={ref} className="official-receipt print-receipt receipt-paper bg-white" style={{ width: '80mm', maxWidth: '100%', margin: '0 auto', padding: '12px', fontSize: '12px', color: '#000' }}>
+        <div className="flex items-center justify-between mb-6">
+          <div className="w-16 h-16 flex-shrink-0 overflow-hidden">
             {!imgError && schoolLogo ? (
-              <img src={schoolLogo} alt="" className="w-full h-full object-contain p-1" onError={() => setImgError(true)} />
+              <img src={schoolLogo} alt="" className="w-full h-full object-contain" onError={() => setImgError(true)} />
             ) : (
-              <span className="text-xs text-center text-gray-500">School<br />Seal</span>
+              <div className="w-full h-full border-2 border-gray-400 rounded-full flex items-center justify-center">
+                <span className="text-[9px] text-center text-gray-500">School<br />Seal</span>
+              </div>
             )}
           </div>
-          <div className="text-center flex-1 px-4">
-            <h1 className="text-lg font-bold">{schoolName}</h1>
-            <p className="text-xs">{schoolAddress}</p>
+          <div className="flex-1 px-4 text-left pl-4">
+            <h1 className="text-xl font-bold leading-tight uppercase">{schoolName}</h1>
+            <p className="text-xs mt-0.5">{schoolAddress}</p>
             <p className="text-xs">{schoolContact}</p>
           </div>
-          <div className="w-20 h-20"></div>
+          <div className="w-16 h-16 flex-shrink-0"></div>
         </div>
 
         <div className="text-center mb-6">
           <h2 className="text-xl font-bold underline">OFFICIAL RECEIPT</h2>
           <div className="flex justify-between mt-2 text-sm">
             <span>OR No.: <strong>{data?.receiptNo || data?.receipt_number || `OR-${data?.id}` || 'N/A'}</strong></span>
-            <span>Date: <strong>{formattedDate}</strong></span>
+            <span>Date: <strong>{formattedDate} {formattedTime}</strong></span>
+          </div>
+          <div className="flex justify-between text-sm">
+            <span>Assisted By: <strong>{assistedBy}</strong></span>
           </div>
         </div>
 
@@ -118,16 +126,16 @@ const Receipt = forwardRef(({ data, type = 'thermal' }, ref) => {
           )}
         </div>
 
-        <div className="flex justify-between mt-12 pt-4">
-          <div className="text-center w-40">
+        <div className="flex flex-col gap-4 mt-8 pt-4">
+          <div className="text-center">
             <div className="border-b border-black h-8"></div>
             <p className="text-xs mt-1">Cashier Signature</p>
           </div>
-          <div className="text-center w-40">
+          <div className="text-center">
             <div className="border-b border-black h-8"></div>
             <p className="text-xs mt-1">Received By</p>
           </div>
-          <div className="text-center w-40">
+          <div className="text-center">
             <div className="border-b border-black h-8"></div>
             <p className="text-xs mt-1">Authorized Signature</p>
           </div>
@@ -172,8 +180,8 @@ const Receipt = forwardRef(({ data, type = 'thermal' }, ref) => {
           <span>{formattedTime}</span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-          <span>Cashier:</span>
-          <span>{getProcessorName()}</span>
+          <span>Assisted By:</span>
+          <span>{assistedBy}</span>
         </div>
       </div>
 

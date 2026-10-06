@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react'
 import PageHeader from '../components/PageHeader'
 import ActionButton from '../components/ActionButton'
 import { useSchoolConfig } from '../contexts/SchoolConfigContext'
-import { authAPI } from '../services/api'
+import { useAuth } from '../context/AuthContext'
+import { authAPI, configAPI } from '../services/api'
 import { storage } from '../services/storage'
 import {
   Monitor,
@@ -20,11 +21,12 @@ import {
   Coffee,
   Globe,
   Building2,
-  Zap
+  Zap,
+  Construction
 } from 'lucide-react'
 
 export default function SettingsPage() {
-  const { schoolName } = useSchoolConfig()
+  const { schoolName, schoolLogo } = useSchoolConfig()
   const [toast, setToast] = useState(null)
   const [notifications, setNotifications] = useState({
     payment_reminders: true,
@@ -37,6 +39,9 @@ export default function SettingsPage() {
   const [clearing, setClearing] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [backing, setBacking] = useState(false)
+  const [maintenanceMode, setMaintenanceMode] = useState(false)
+  const [maintenanceMessage, setMaintenanceMessage] = useState('')
+  const [savingMaintenance, setSavingMaintenance] = useState(false)
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type })
@@ -59,7 +64,42 @@ export default function SettingsPage() {
     authAPI.getProfile().then(data => {
       setUserInfo(data)
     }).catch(() => {})
+    ;(async () => {
+      try {
+        const cfg = await configAPI.getConfig()
+        setMaintenanceMode(!!cfg?.maintenance_mode)
+        setMaintenanceMessage(cfg?.maintenance_message || '')
+      } catch {}
+    })()
   }, [])
+
+  const handleToggleMaintenance = async () => {
+    if (savingMaintenance) return
+    const next = !maintenanceMode
+    setSavingMaintenance(true)
+    try {
+      await configAPI.updateConfig({ maintenance_mode: next, maintenance_message: maintenanceMessage })
+      setMaintenanceMode(next)
+      showToast(next ? 'Maintenance banner enabled — all users will see it after refresh' : 'Maintenance mode off')
+    } catch {
+      showToast('Failed to update maintenance mode', 'error')
+    } finally {
+      setSavingMaintenance(false)
+    }
+  }
+
+  const handleSaveMaintenanceMessage = async () => {
+    if (savingMaintenance) return
+    setSavingMaintenance(true)
+    try {
+      await configAPI.updateConfig({ maintenance_message: maintenanceMessage })
+      showToast('Maintenance message saved')
+    } catch {
+      showToast('Failed to save message', 'error')
+    } finally {
+      setSavingMaintenance(false)
+    }
+  }
 
   const handleToggleNotification = async (key) => {
     const updated = { ...notifications, [key]: !notifications[key] }
@@ -143,6 +183,8 @@ export default function SettingsPage() {
     </label>
   )
 
+  const isAdminUser = !!userInfo?.is_superuser
+
   return (
     <div>
       <PageHeader
@@ -191,6 +233,45 @@ export default function SettingsPage() {
               </div>
             </div>
           </div>
+
+          {isAdminUser && (
+            <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
+              <div className="px-5 py-4 border-b border-gray-100">
+                <h3 className="font-semibold text-gray-800 flex items-center gap-2">
+                  <Construction size={16} className="text-orange-600" /> Maintenance Mode
+                </h3>
+              </div>
+              <div className="p-5 space-y-4">
+                <div className="flex items-center justify-between p-4 bg-orange-50 rounded-xl">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 bg-orange-100 rounded-xl flex items-center justify-center">
+                      <Construction size={18} className="text-orange-600" />
+                    </div>
+                    <div>
+                      <p className="font-medium text-gray-800">Show maintenance banner</p>
+                      <p className="text-xs text-gray-500">All logged-in users will see a banner at the top of every page</p>
+                    </div>
+                  </div>
+                  <ToggleSwitch checked={maintenanceMode} onChange={handleToggleMaintenance} disabled={savingMaintenance} />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-gray-500 mb-1">Banner message</label>
+                  <textarea
+                    rows={2}
+                    placeholder="e.g. System will be under maintenance tonight at 10:00 PM."
+                    value={maintenanceMessage}
+                    onChange={(e) => setMaintenanceMessage(e.target.value)}
+                    className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900 resize-none"
+                  />
+                  <div className="mt-2 flex justify-end">
+                    <ActionButton variant="outline" size="sm" onClick={handleSaveMaintenanceMessage} loading={savingMaintenance}>
+                      Save Message
+                    </ActionButton>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
             <div className="px-5 py-4 border-b border-gray-100">
@@ -256,8 +337,12 @@ export default function SettingsPage() {
             </div>
             <div className="p-5">
               <div className="text-center mb-6">
-                <div className="w-16 h-16 bg-gradient-to-br from-blue-600 to-indigo-600 rounded-2xl flex items-center justify-center mx-auto mb-3 shadow-lg shadow-blue-500/20">
-                  <Building2 size={28} className="text-white" />
+                <div className="w-16 h-16 rounded-2xl overflow-hidden mx-auto mb-3 shadow-lg shadow-blue-500/20 bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center">
+                  {schoolLogo ? (
+                    <img src={schoolLogo} alt="School logo" className="w-full h-full object-contain p-1" />
+                  ) : (
+                    <Building2 size={28} className="text-white" />
+                  )}
                 </div>
                 <h4 className="font-bold text-gray-900">{schoolName} Management System</h4>
                 <p className="text-sm text-gray-500">{schoolName}</p>
@@ -275,6 +360,10 @@ export default function SettingsPage() {
                 <div className="flex items-center justify-between py-2 border-b border-gray-100">
                   <span className="text-gray-500 flex items-center gap-2"><FileText size={13} /> License</span>
                   <span className="font-medium text-gray-800">Proprietary</span>
+                </div>
+                <div className="flex items-center justify-between py-2 border-b border-gray-100">
+                  <span className="text-gray-500 flex items-center gap-2"><Coffee size={13} /> Developer</span>
+                  <span className="font-medium text-gray-800">DarkZhen</span>
                 </div>
               </div>
 

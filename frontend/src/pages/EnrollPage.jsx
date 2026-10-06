@@ -89,6 +89,25 @@ export default function EnrollPage() {
     return {}
   }
 
+  // Sections available for the currently selected grade level (dropdown source)
+  const sectionsForGrade = (gradeLevel) => {
+    if (!gradeLevel) return []
+    const isSHS = gradeLevel.startsWith('Grade')
+    const gradeNum = gradeLevel.match(/(\d+)/)?.[1] || ''
+    const targetYear = isSHS ? `grade ${gradeNum}` : `${gradeNum === '1' ? '1st' : '2nd'} year`
+    return sections.filter(s => {
+      if (!s.is_active && s.is_active !== undefined && s.is_active !== null) return false
+      const lt = String(s.level_type || '').toUpperCase()
+      const gy = String(s.grade_year || '').toLowerCase()
+      if (lt) {
+        const ltOk = isSHS ? ['SHS', 'ALL'].includes(lt) : ['BUN', 'COL', 'ALL'].includes(lt)
+        if (!ltOk) return false
+      }
+      if (gy && gradeNum) return gy.includes(targetYear)
+      return true
+    }).sort((a, b) => (a.name || '').localeCompare(b.name || ''))
+  }
+
   const handleConfirmPending = async (entry) => {
     if (confirmingPending) return
     setConfirmingPending(true)
@@ -165,13 +184,13 @@ export default function EnrollPage() {
   const fetchReferenceData = async () => {
     try {
       setLoading(true)
-      const [sectionsData, tracksData, coursesData] = await Promise.all([
+      const [sectionsData, strandsData, coursesData] = await Promise.all([
         academicAPI.getSections().catch(() => []),
-        academicAPI.getTracks().catch(() => []),
+        academicAPI.getStrands().catch(() => []),
         academicAPI.getCourses().catch(() => [])
       ])
       setSections(Array.isArray(sectionsData) ? sectionsData : sectionsData.results || [])
-      setTracks(Array.isArray(tracksData) ? tracksData : tracksData.results || [])
+      setTracks(Array.isArray(strandsData) ? strandsData : strandsData.results || [])
       setCourses(Array.isArray(coursesData) ? coursesData : coursesData.results || [])
     } catch (err) {
       console.error('Error fetching reference data:', err)
@@ -386,29 +405,13 @@ export default function EnrollPage() {
                 <div className="space-y-4">
                   <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-medium text-gray-500 mb-1">School Year</label>
-                      <select value={enrollForm.school_year}
-                        onChange={(e) => setEnrollForm({ ...enrollForm, school_year: e.target.value })}
-                        className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900">
-                        {schoolYears().map(y => <option key={y} value={y}>{y}</option>)}
-                      </select>
-                    </div>
-                    <div>
                       <label className="block text-xs font-medium text-gray-500 mb-1">Grade Level <span className="text-red-500">*</span></label>
                       <select value={enrollForm.grade_level}
-                        onChange={(e) => setEnrollForm({ ...enrollForm, grade_level: e.target.value })}
+                        onChange={(e) => setEnrollForm({ ...enrollForm, grade_level: e.target.value, section: '' })}
                         className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900">
                         <option value="">Select grade</option>
                         {gradeLevels.map(g => <option key={g} value={g}>{g}</option>)}
                       </select>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-xs font-medium text-gray-500 mb-1">Section</label>
-                      <input type="text" placeholder="e.g. Gold" value={enrollForm.section}
-                        onChange={(e) => setEnrollForm({ ...enrollForm, section: e.target.value })}
-                        className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900" />
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-gray-500 mb-1">Track / Strand</label>
@@ -416,22 +419,49 @@ export default function EnrollPage() {
                         onChange={(e) => setEnrollForm({ ...enrollForm, track_strand: e.target.value })}
                         className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900">
                         <option value="">Select track</option>
-                        {tracks.map(t => <option key={t.id} value={t.name}>{t.name}</option>)}
+                        {tracks.map(t => <option key={t.id} value={t.full_name || t.name}>{t.full_name || t.name}</option>)}
                       </select>
                     </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-gray-500 mb-1">Course</label>
-                    <input type="text" placeholder="Course (optional)" value={enrollForm.course}
-                      onChange={(e) => setEnrollForm({ ...enrollForm, course: e.target.value })}
-                      className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900" />
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-medium text-gray-500 mb-1">Section</label>
+                      <select value={enrollForm.section}
+                        onChange={(e) => setEnrollForm({ ...enrollForm, section: e.target.value })}
+                        disabled={!enrollForm.grade_level}
+                        className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900 disabled:opacity-50 disabled:cursor-not-allowed">
+                        <option value="">{enrollForm.grade_level ? 'Select section' : 'Select grade level first'}</option>
+                        {sectionsForGrade(enrollForm.grade_level).map(s => (
+                          <option key={s.id} value={s.name}>{s.name}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-500 mb-1">School Year</label>
+                      <select value={enrollForm.school_year}
+                        onChange={(e) => setEnrollForm({ ...enrollForm, school_year: e.target.value })}
+                        className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900">
+                        {schoolYears().map(y => <option key={y} value={y}>{y}</option>)}
+                      </select>
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-gray-500 mb-1">Initial Tuition Amount (₱)</label>
-                    <input type="number" min="0" step="0.01" placeholder="Leave blank if not setting tuition now"
-                      value={enrollForm.initial_tuition}
-                      onChange={(e) => setEnrollForm({ ...enrollForm, initial_tuition: e.target.value })}
-                      className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900" />
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-medium text-gray-500 mb-1">Course</label>
+                      <select value={enrollForm.course}
+                        onChange={(e) => setEnrollForm({ ...enrollForm, course: e.target.value })}
+                        className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900">
+                        <option value="">Select course (optional)</option>
+                        {courses.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-gray-500 mb-1">Initial Tuition Amount (₱)</label>
+                      <input type="number" min="0" step="0.01" placeholder="Leave blank if not setting tuition now"
+                        value={enrollForm.initial_tuition}
+                        onChange={(e) => setEnrollForm({ ...enrollForm, initial_tuition: e.target.value })}
+                        className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900" />
+                    </div>
                   </div>
                 </div>
                 <div className="mt-6 flex justify-end gap-3">
@@ -540,29 +570,13 @@ export default function EnrollPage() {
               <div className="space-y-4">
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-medium text-gray-500 mb-1">School Year</label>
-                    <select value={enrollForm.school_year}
-                      onChange={(e) => setEnrollForm({ ...enrollForm, school_year: e.target.value })}
-                      className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900">
-                      {schoolYears().map(y => <option key={y} value={y}>{y}</option>)}
-                    </select>
-                  </div>
-                  <div>
                     <label className="block text-xs font-medium text-gray-500 mb-1">Grade Level <span className="text-red-500">*</span></label>
                     <select value={enrollForm.grade_level}
-                      onChange={(e) => setEnrollForm({ ...enrollForm, grade_level: e.target.value })}
+                      onChange={(e) => setEnrollForm({ ...enrollForm, grade_level: e.target.value, section: '' })}
                       className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900">
                       <option value="">Select grade</option>
                       {gradeLevels.map(g => <option key={g} value={g}>{g}</option>)}
                     </select>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-medium text-gray-500 mb-1">Section</label>
-                    <input type="text" placeholder="e.g. Gold" value={enrollForm.section}
-                      onChange={(e) => setEnrollForm({ ...enrollForm, section: e.target.value })}
-                      className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900" />
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-gray-500 mb-1">Track / Strand</label>
@@ -570,16 +584,49 @@ export default function EnrollPage() {
                       onChange={(e) => setEnrollForm({ ...enrollForm, track_strand: e.target.value })}
                       className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900">
                       <option value="">Select track</option>
-                      {tracks.map(t => <option key={t.id} value={t.name}>{t.name}</option>)}
+                      {tracks.map(t => <option key={t.id} value={t.full_name || t.name}>{t.full_name || t.name}</option>)}
                     </select>
                   </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-gray-500 mb-1">Initial Tuition Amount (₱)</label>
-                  <input type="number" min="0" step="0.01" placeholder="Leave blank if not setting tuition now"
-                    value={enrollForm.initial_tuition}
-                    onChange={(e) => setEnrollForm({ ...enrollForm, initial_tuition: e.target.value })}
-                    className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900" />
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-gray-500 mb-1">Section</label>
+                    <select value={enrollForm.section}
+                      onChange={(e) => setEnrollForm({ ...enrollForm, section: e.target.value })}
+                      disabled={!enrollForm.grade_level}
+                      className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900 disabled:opacity-50 disabled:cursor-not-allowed">
+                      <option value="">{enrollForm.grade_level ? 'Select section' : 'Select grade level first'}</option>
+                      {sectionsForGrade(enrollForm.grade_level).map(s => (
+                        <option key={s.id} value={s.name}>{s.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-500 mb-1">School Year</label>
+                    <select value={enrollForm.school_year}
+                      onChange={(e) => setEnrollForm({ ...enrollForm, school_year: e.target.value })}
+                      className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900">
+                      {schoolYears().map(y => <option key={y} value={y}>{y}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-gray-500 mb-1">Course</label>
+                    <select value={enrollForm.course}
+                      onChange={(e) => setEnrollForm({ ...enrollForm, course: e.target.value })}
+                      className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900">
+                      <option value="">Select course (optional)</option>
+                      {courses.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-gray-500 mb-1">Initial Tuition Amount (₱)</label>
+                    <input type="number" min="0" step="0.01" placeholder="Leave blank if not setting tuition now"
+                      value={enrollForm.initial_tuition}
+                      onChange={(e) => setEnrollForm({ ...enrollForm, initial_tuition: e.target.value })}
+                      className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm bg-gray-50 text-gray-900" />
+                  </div>
                 </div>
               </div>
 

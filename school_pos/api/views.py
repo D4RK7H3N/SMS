@@ -9,8 +9,13 @@ from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from django.db.models import Q, Sum
 from django.shortcuts import get_object_or_404
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+import logging
 from datetime import datetime
 from decimal import Decimal
+
+logger = logging.getLogger(__name__)
 from openpyxl import load_workbook
 import io
 
@@ -59,6 +64,16 @@ class LoginViewSet(viewsets.ViewSet):
 
     permission_classes = [AllowAny]
     throttle_classes = [LoginRateThrottle]
+
+    @action(detail=False, methods=["post"], permission_classes=[IsAuthenticated])
+    def logout(self, request):
+        """Revoke the caller's API token server-side.
+
+        Previously logout only cleared localStorage on the client, which left
+        the token valid forever on the server (DRF tokens have no expiry).
+        """
+        Token.objects.filter(user=request.user).delete()
+        return Response({"message": "Logged out"})
 
     @action(detail=False, methods=["post"])
     def login(self, request):
@@ -205,6 +220,17 @@ class LoginViewSet(viewsets.ViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # Enforce AUTH_PASSWORD_VALIDATORS. Calling set_password() directly
+        # bypasses them (they only run in Django's forms), which allowed
+        # setting a 1-character password via the API.
+        try:
+            validate_password(new_password, user)
+        except DjangoValidationError as exc:
+            return Response(
+                {"new_password": list(exc.messages)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         # Set new password
         user.set_password(new_password)
         user.save()
@@ -315,7 +341,12 @@ class StudentViewSet(viewsets.ModelViewSet):
 
             student.save()
         except Exception as e:
-            print(f"Error syncing current_grade_level/tuition_balance during update: {e}")
+            logger.exception(
+                "Error syncing current_grade_level/tuition_balance "
+                "for student_id=%s exc=%s",
+                getattr(student, "id", None),
+                type(e).__name__,
+            )
 
         try:
             if student.level_type == "SHS":
@@ -367,7 +398,10 @@ class StudentViewSet(viewsets.ModelViewSet):
                     student.enrollment_status = "Continuing"
                     student.save()
         except Exception as e:
-            print(f"Error auto-updating tuition during promotion: {e}")
+            logger.exception(
+                "Error auto-updating tuition during promotion exc=%s",
+                type(e).__name__,
+            )
 
     @action(detail=True, methods=["post"])
     def upload_document(self, request, pk=None):
@@ -649,7 +683,12 @@ class StudentViewSet(viewsets.ModelViewSet):
                         additional_tuition = Decimal("11000")
                         student.tuition_balance = current_balance + additional_tuition
                     except Exception as e:
-                        print(f"Error updating tuition for {student.lrn}: {e}")
+                        logger.exception(
+                            "Error updating tuition on promotion "
+                            "student_id=%s exc=%s",
+                            getattr(student, "id", None),
+                            type(e).__name__,
+                        )
                         student.tuition_balance = 11000
 
                     student.save()
@@ -691,7 +730,12 @@ class StudentViewSet(viewsets.ModelViewSet):
                         if not student.custom_tuition_fee or float(student.custom_tuition_fee) < float(additional_tuition):
                             student.custom_tuition_fee = additional_tuition
                     except Exception as e:
-                        print(f"Error updating tuition for {student.lrn}: {e}")
+                        logger.exception(
+                            "Error updating tuition on bundled promotion "
+                            "student_id=%s exc=%s",
+                            getattr(student, "id", None),
+                            type(e).__name__,
+                        )
                         student.tuition_balance = 16000
                         student.custom_tuition_fee = 16000
 
@@ -795,8 +839,8 @@ class StudentViewSet(viewsets.ModelViewSet):
                     # Extract fields - support multiple header variations
                     # Debug: Print first row's data to help diagnose issues
                     if row_num == 2 and not errors:
-                        print(
-                            f"DEBUG Row {row_num} headers: {list(row_data.keys())[:5]}"
+                        logger.debug(
+                            "import row 2 header sample: %s", list(row_data.keys())[:5]
                         )
 
                     lrn = str(
@@ -855,9 +899,7 @@ class StudentViewSet(viewsets.ModelViewSet):
 
                     # Debug: Print extracted values for first row
                     if row_num == 2 and not errors:
-                        print(
-                            f"DEBUG Row {row_num} extracted: LRN={lrn}, First={first_name}, Last={last_name}"
-                        )
+                        logger.debug("import row 2 produced %d fields", len(row_data))
 
                     # Skip empty rows
                     if not lrn and not last_name and not first_name:
@@ -1477,6 +1519,14 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         return TuitionPayment.objects.all().select_related("student").order_by("-date")
 
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop('partial', True)
+        return super().update(request, *args, **kwargs, partial=partial)
+
+    def partial_update(self, request, *args, **kwargs):
+        kwargs['partial'] = True
+        return self.update(request, *args, **kwargs)
+
     def _generate_reference_number(self):
         """Generate a unique reference number in format RCT-YYYYMMDD-####"""
         from django.db.models import Max as MaxFunc
@@ -1529,7 +1579,13 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
                 "student_id": student.id,
                 "student_name": f"{student.first_name} {student.last_name}",
                 "lrn": getattr(student, "lrn", "") or "",
-                "grade": getattr(student, "current_grade_level", "") or "",
+                # Grade: prefer explicit current_grade_level; fall back to shs_grade
+                # / college_year so older students (set before promotion) still show
+                "grade": (
+                    getattr(student, "current_grade_level", "")
+                    or ("Grade " + student.shs_grade if getattr(student, "level_type", "") == "SHS" and student.shs_grade else "")
+                    or ({"1": "1st Year", "2": "2nd Year"}.get(student.college_year, "") if getattr(student, "level_type", "") in ("BUN", "COL") else "")
+                ),
                 "section": getattr(student, "section", "") or "",
                 "total_tuition": total_tuition,
                 "amount_paid": amount_paid,
@@ -2568,8 +2624,8 @@ class TourEnrollmentViewSet(viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         """Enroll a student in a tour"""
-        tour_id = request.data.get("tour_id")
-        student_id = request.data.get("student_id")
+        tour_id = request.data.get("tour_id") or request.data.get("tour")
+        student_id = request.data.get("student_id") or request.data.get("student")
 
         if not tour_id or not student_id:
             return Response(
@@ -2941,6 +2997,16 @@ class RevenueViewSet(viewsets.ViewSet):
         date_from = request.query_params.get("date_from", "")
         date_to = request.query_params.get("date_to", "")
 
+        def _or_no(ref, date_value, fallback_id):
+            """Use stored reference; fallback to OR-YYYY-NNNNN from date + id."""
+            if ref:
+                return ref
+            try:
+                yr = date_value.year
+            except Exception:
+                yr = timezone.now().year
+            return f"OR-{yr}-{int(fallback_id):05d}"
+
         revenue_list = []
 
         # Get POS payments with sale items (only completed, and only those with actual sales)
@@ -3026,7 +3092,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": customer,
                         "amount": float(payment.amount),
                         "method": payment.payment_method,
-                        "reference": payment.reference_number or "-",
+                        "reference": _or_no(payment.reference_number, payment.created_at, payment.id),
                         "products": products_list,
                     }
                 )
@@ -3057,7 +3123,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": customer,
                         "amount": float(payment.amount),
                         "method": payment.method,
-                        "reference": payment.reference_no or "-",
+                        "reference": _or_no(payment.reference_no, payment.date, payment.id),
                         "products": [
                             {
                                 "name": payment.remarks.strip() if payment.remarks else "Tuition Fee",
@@ -3105,7 +3171,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": customer,
                         "amount": float(payment.amount),
                         "method": payment.payment_method,
-                        "reference": payment.reference_number or "-",
+                        "reference": _or_no(payment.reference_number, payment.payment_date, payment.id),
                         "products": [
                             {
                                 "name": assessment_name,
@@ -3185,7 +3251,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": customer,
                         "amount": float(payment.amount),
                         "method": payment.method,
-                        "reference": payment.reference_number or "-",
+                        "reference": _or_no(payment.reference_number, payment.payment_date, payment.id),
                         "products": [
                             {
                                 "name": tour_name,
@@ -3231,7 +3297,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": customer,
                         "amount": float(payment.amount),
                         "method": payment.method,
-                        "reference": payment.reference_number or "-",
+                        "reference": _or_no(payment.reference_number, payment.payment_date, payment.id),
                         "products": [
                             {
                                 "name": event_name,
@@ -3272,7 +3338,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": customer,
                         "amount": float(payment.amount),
                         "method": payment.payment_method,
-                        "reference": payment.reference_number or "-",
+                        "reference": _or_no(payment.reference_number, payment.created_at, payment.id),
                         "products": [
                             {
                                 "name": payment.remarks.strip() if payment.remarks else payment.payment_type or "General Payment",
@@ -3469,7 +3535,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": f"{payment.student.first_name} {payment.student.last_name}",
                         "amount": float(payment.amount),
                         "method": payment.method,
-                        "reference": payment.reference_no or "-",
+                        "reference": _or_no(payment.reference_no, payment.date, payment.id),
                     }
                 )
 
@@ -3497,7 +3563,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": f"{payment.student.first_name} {payment.student.last_name}",
                         "amount": float(payment.amount),
                         "method": payment.payment_method,
-                        "reference": payment.reference_number or "-",
+                        "reference": _or_no(payment.reference_number, payment.payment_date, payment.id),
                         "assessment_type": payment.assessment_type.name,
                     }
                 )
@@ -3561,7 +3627,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": f"{payment.student.first_name} {payment.student.last_name}",
                         "amount": float(payment.amount),
                         "method": payment.method,
-                        "reference": payment.reference_number or "-",
+                        "reference": _or_no(payment.reference_number, payment.payment_date, payment.id),
                         "tour_name": tour_name,
                     }
                 )
@@ -3595,7 +3661,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": f"{payment.student.first_name} {payment.student.last_name}",
                         "amount": float(payment.amount),
                         "method": payment.method,
-                        "reference": payment.reference_number or "-",
+                        "reference": _or_no(payment.reference_number, payment.payment_date, payment.id),
                         "event_name": event_name,
                     }
                 )
@@ -3633,7 +3699,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": customer,
                         "amount": float(payment.amount),
                         "method": payment.payment_method,
-                        "reference": payment.reference_number or "-",
+                        "reference": _or_no(payment.reference_number, payment.payment_date, payment.id),
                         "payment_type": payment.payment_type or "General",
                         "is_walk_in": payment.is_walk_in,
                         "remarks": payment.remarks,

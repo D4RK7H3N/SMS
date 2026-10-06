@@ -54,12 +54,16 @@ export default function PendingPaymentsPage() {
   const fetchData = async () => {
     try {
       setLoading(true)
-      const [paymentsData, studentsData] = await Promise.all([
-        financeAPI.getTuition().catch(() => []),
+      // Must use /tuition-payments/records/ (aggregated per student). The plain
+      // /tuition-payments/ list marks student_id/amount_paid as write_only and
+      // has no total_tuition, so every record computed to balance 0 and was
+      // filtered out - students with an unsettled balance never appeared.
+      const [recordsData, studentsData] = await Promise.all([
+        financeAPI.getTuitionRecords().catch(() => []),
         studentsAPI.getAll().catch(() => [])
       ])
 
-      const allPayments = Array.isArray(paymentsData) ? paymentsData : (paymentsData.results || [])
+      const allPayments = Array.isArray(recordsData) ? recordsData : (recordsData.results || [])
       const allStudents = Array.isArray(studentsData) ? studentsData : (studentsData.results || [])
 
       const studentsMap = {}
@@ -72,33 +76,35 @@ export default function PendingPaymentsPage() {
           section: s.section || '',
           gender: s.gender || '',
           birthday: s.date_of_birth || '',
-          address: s.address || '',
+          address: s.address || s.guardian_address || '',
           contact: s.contact_number || s.phone || '',
           guardian: s.guardian_name || '',
-          guardian_contact: s.guardian_contact || '',
+          // List endpoint exposes guardian_contact as guardian_phone.
+          guardian_contact: s.guardian_contact || s.guardian_phone || '',
         }
       })
 
       const pendingRecords = allPayments
         .map(p => {
           const student = studentsMap[p.student_id] || {}
-          const total = parseFloat(p.total_tuition || p.tuition_fee || 0)
+          const total = parseFloat(p.total_tuition || 0)
           const paid = parseFloat(p.amount_paid || 0)
-          const balance = total - paid
-          const status = total > 0 && paid >= total ? 'paid' : paid > 0 ? 'partial' : 'unpaid'
+          const balance = parseFloat(p.balance != null ? p.balance : total - paid)
+          const status = p.status || (total > 0 && paid >= total ? 'paid' : paid > 0 ? 'partial' : 'unpaid')
+          // Only fully-settled students are excluded.
           if (status === 'paid' || balance <= 0) return null
           return {
             ...p,
-            id: p.id,
+            id: p.id != null ? p.id : p.student_id,
             student_id: p.student_id,
             studentName: student.name || p.student_name || 'N/A',
             lrn: student.lrn || p.lrn || 'N/A',
-            grade: student.grade || 'N/A',
-            section: student.section || 'N/A',
+            grade: p.grade || student.grade || 'N/A',
+            section: p.section || student.section || 'N/A',
             total_tuition: total,
             amount_paid: paid,
             balance,
-            last_payment_date: p.payment_date || p.updated_at || null,
+            last_payment_date: p.latest_payment_date || p.payment_date || p.updated_at || null,
             status,
           }
         })
@@ -590,7 +596,7 @@ export default function PendingPaymentsPage() {
                 </div>
                 <div className="flex items-center justify-between py-2 border-b border-gray-100">
                   <span className="text-sm text-gray-500">Address</span>
-                  <span className="text-sm font-medium text-gray-800 text-right max-w-[180px]">{viewingStudent.address || 'N/A'}</span>
+                  <span className="text-sm font-medium text-gray-800 text-right max-w-[180px]">{viewingStudent.address || viewingStudent.guardian_address || 'N/A'}</span>
                 </div>
                 <div className="flex items-center justify-between py-2 border-b border-gray-100">
                   <span className="text-sm text-gray-500">Guardian</span>
@@ -638,7 +644,7 @@ export default function PendingPaymentsPage() {
       )}
 
       {toast && (
-        <div className={`fixed bottom-6 right-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'}`}>
+        <div className={`fixed bottom-6 left-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'}`}>
           {toast.type === 'error' ? <AlertTriangle size={16} /> : <Check size={16} />}
           {toast.message}
         </div>

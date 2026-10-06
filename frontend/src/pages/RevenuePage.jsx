@@ -1,8 +1,9 @@
 import { useState, useEffect, useMemo } from 'react'
 import PageHeader from '../components/PageHeader'
 import ActionButton from '../components/ActionButton'
-import StatusBadge from '../components/StatusBadge'
 import { financeAPI, studentsAPI } from '../services/api'
+import { useSchoolConfig } from '../contexts/SchoolConfigContext'
+import { storage } from '../services/storage'
 import {
   TrendingUp, TrendingDown, Calendar, Loader2, Printer,
   Download, Search, X, Filter, ChevronLeft, ChevronRight,
@@ -22,6 +23,7 @@ const statusOptions = [
 ]
 
 export default function RevenuePage() {
+  const { config } = useSchoolConfig()
   const [loading, setLoading] = useState(true)
   const [transactions, setTransactions] = useState([])
   const [filteredTransactions, setFilteredTransactions] = useState([])
@@ -227,27 +229,6 @@ export default function RevenuePage() {
     })).sort((a, b) => b.total - a.total)
   }, [filteredTransactions, totals.totalIncome])
 
-  const topPayingStudents = useMemo(() => {
-    const studentTotals = {}
-    filteredTransactions.forEach(t => {
-      if (!t.student_id && !t.student) return
-      const studentId = t.student_id || t.student?.id
-      if (!studentId) return
-      if (!studentTotals[studentId]) {
-        studentTotals[studentId] = {
-          student_id: studentId,
-          name: t.payerName || 'N/A',
-          lrn: t.lrn || 'N/A',
-          total_paid: 0,
-          payment_count: 0
-        }
-      }
-      studentTotals[studentId].total_paid += t.amount
-      studentTotals[studentId].payment_count += 1
-    })
-    return Object.values(studentTotals).sort((a, b) => b.total_paid - a.total_paid).slice(0, 5)
-  }, [filteredTransactions])
-
   const handleExportCSV = () => {
     const headers = ['Date', 'Receipt No.', 'Payer Name', 'Type', 'Source', 'Amount', 'Method', 'Status']
     const rows = filteredTransactions.map(t => [
@@ -280,28 +261,13 @@ export default function RevenuePage() {
     { label: 'Collection Rate', value: `${totals.collectionRate}%`, icon: Calendar, statBg: 'bg-purple-50', iconBg: 'bg-purple-100', iconColor: 'text-purple-600', printBorder: 'border-purple-200' },
   ]
 
-  const getStatusBadge = (status) => {
-    if (status === 'paid' || status === 'completed') return <StatusBadge status="paid" />
-    if (status === 'partial') return <span className="px-2 py-0.5 text-xs font-medium rounded-full bg-yellow-100 text-yellow-700">Partial</span>
-    if (status === 'pending') return <StatusBadge status="pending" />
-    if (status === 'unpaid') return <StatusBadge status="unpaid" />
-    return <StatusBadge status="pending" />
-  }
-
-  const getSourceBadge = (source) => {
-    const colors = {
-      'Tuition': 'bg-blue-100 text-blue-700',
-      'Miscellaneous': 'bg-green-100 text-green-700',
-      'Laboratory': 'bg-purple-100 text-purple-700',
-      'Assessment': 'bg-orange-100 text-orange-700',
-      'Other': 'bg-gray-100 text-gray-700',
-      'Dorm': 'bg-cyan-100 text-cyan-700',
-      'Tour': 'bg-pink-100 text-pink-700',
-      'Graduation': 'bg-indigo-100 text-indigo-700',
-      'POS': 'bg-teal-100 text-teal-700',
-    }
-    const colorClass = colors[source] || 'bg-gray-100 text-gray-700'
-    return <span className={`px-2 py-0.5 text-xs font-medium rounded-full ${colorClass}`}>{source}</span>
+  const getStatusBadge = null
+  // Staff name for printed reports (bottom-right footer)
+  const getPrintedBy = () => {
+    try {
+      const u = JSON.parse(storage.getSync('user') || 'null')
+      return [u?.firstName, u?.lastName].filter(Boolean).join(' ') || u?.username || 'Staff'
+    } catch { return 'Staff' }
   }
 
   if (loading) {
@@ -314,6 +280,44 @@ export default function RevenuePage() {
 
   return (
     <div className="print-report min-h-0">
+      <div className="print-only">
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+          {(config?.logo_url || config?.logo) && (
+            <img src={config.logo_url || config.logo} alt="" style={{ width: 40, height: 40, objectFit: 'contain', flexShrink: 0 }} />
+          )}
+          <div style={{ flex: 1, textAlign: 'center' }}>
+            <p style={{ fontSize: '13px', fontWeight: 700, textTransform: 'uppercase', lineHeight: 1.1, margin: 0 }}>
+              {config?.school_name?.toUpperCase() || 'USAT COLLEGE SAGAY CITY INC.'}
+            </p>
+            <p style={{ fontSize: '8px', margin: '1px 0' }}>
+              {config?.address_line1 ? [config.address_line1, config.city, config.province].filter(Boolean).join(', ') : 'National Highway, Pob 1, Sagay City, Neg, Occ.'}
+            </p>
+            <p style={{ fontSize: '8px', margin: '1px 0' }}>
+              {config?.phone_number || config?.email
+                ? [config?.phone_number && `Tel. No. ${config.phone_number}`, config?.email && `Email ${config.email}`].filter(Boolean).join(' / ')
+                : 'Tel. No. 034-722-8905 / Email usat1985@yahoo.com'}
+            </p>
+          </div>
+          {/* Mirrors the logo on the right so the text block stays centred on
+              the page while the logo remains flush left beside it. */}
+          <span style={{ width: 40, flexShrink: 0 }} aria-hidden="true" />
+        </div>
+        <div style={{ borderBottom: '1px solid #000', margin: '4px 0 8px 0' }} />
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: '8px' }}>
+          <div>
+            <p style={{ fontSize: '12px', fontWeight: 700, margin: 0 }}>REVENUE REPORT</p>
+            <p style={{ fontSize: '9px', margin: 0, color: '#333' }}>
+              {(startDate || endDate) ? `Period: ${startDate || '...'} to ${endDate || '...'}` : 'All records'}
+              {selectedType !== 'All' && ` · Type: ${selectedType}`}
+              {selectedMethod !== 'All' && ` · Method: ${selectedMethod}`}
+            </p>
+          </div>
+          <p style={{ fontSize: '8px', margin: 0 }}>
+            Printed: {new Date().toLocaleDateString('en-PH')} {new Date().toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit' })}
+          </p>
+        </div>
+      </div>
+      <div className="no-print">
       <PageHeader
         title="Revenue Reports"
         subtitle="Financial reports and analytics"
@@ -325,6 +329,7 @@ export default function RevenuePage() {
           </div>
         }
       />
+      </div>
 
       <div className="flex flex-row justify-between gap-4 mb-5 print-stat-row">
         {statCards.map((stat, index) => (
@@ -395,88 +400,54 @@ export default function RevenuePage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-5">
-        <div className="lg:col-span-2 bg-white rounded-2xl border border-gray-100 overflow-hidden">
-          <div className="px-4 py-3 border-b border-gray-100">
-            <h3 className="font-semibold text-gray-800 text-sm">Revenue Breakdown</h3>
+      <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden mb-5">
+        <div className="px-4 py-3 border-b border-gray-100">
+          <h3 className="font-semibold text-gray-800 text-sm">Revenue Breakdown</h3>
+        </div>
+        {revenueBreakdown.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-10">
+            <Receipt size={28} className="text-gray-300 mb-2" />
+            <p className="text-sm text-gray-500">No revenue data available</p>
           </div>
-          {revenueBreakdown.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-10">
-              <Receipt size={28} className="text-gray-300 mb-2" />
-              <p className="text-sm text-gray-500">No revenue data available</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto overflow-y-visible">
-              <table className="w-full text-sm">
-                <thead className="bg-gray-50 border-b border-gray-100">
-                  <tr className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-                    <th className="px-4 py-3 text-left">Payment Type</th>
-                    <th className="px-4 py-3 text-right">No. of Transactions</th>
-                    <th className="px-4 py-3 text-right">Total Amount</th>
-                    <th className="px-4 py-3 text-right">% of Total</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-50">
-                  {revenueBreakdown.map((item, idx) => (
-                    <tr key={idx} className="hover:bg-gray-50">
-                      <td className="px-4 py-3 font-medium text-gray-800">{item.type}</td>
-                      <td className="px-4 py-3 text-right text-gray-600">{item.count}</td>
-                      <td className="px-4 py-3 text-right font-semibold text-gray-800">₱{item.total.toLocaleString()}</td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <div className="w-16 bg-gray-100 rounded-full h-1.5">
-                            <div className="h-1.5 rounded-full bg-blue-500" style={{ width: `${item.percent}%` }} />
-                          </div>
-                          <span className="text-xs text-gray-500 w-10 text-right">{item.percent}%</span>
+        ) : (
+          <div className="overflow-x-auto overflow-y-visible">
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50 border-b border-gray-100">
+                <tr className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left">Payment Type</th>
+                  <th className="px-4 py-3 text-right">No. of Transactions</th>
+                  <th className="px-4 py-3 text-right">Total Amount</th>
+                  <th className="px-4 py-3 text-right">% of Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-50">
+                {revenueBreakdown.map((item, idx) => (
+                  <tr key={idx} className="hover:bg-gray-50">
+                    <td className="px-4 py-3 font-medium text-gray-800">{item.type}</td>
+                    <td className="px-4 py-3 text-right text-gray-600">{item.count}</td>
+                    <td className="px-4 py-3 text-right font-semibold text-gray-800">₱{item.total.toLocaleString()}</td>
+                    <td className="px-4 py-3 text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        <div className="w-16 bg-gray-100 rounded-full h-1.5">
+                          <div className="h-1.5 rounded-full bg-blue-500" style={{ width: `${item.percent}%` }} />
                         </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot className="bg-gray-50 border-t border-gray-100">
-                  <tr>
-                    <td className="px-4 py-3 font-semibold text-gray-800">Total</td>
-                    <td className="px-4 py-3 text-right font-semibold text-gray-800">{revenueBreakdown.reduce((s, i) => s + i.count, 0)}</td>
-                    <td className="px-4 py-3 text-right font-semibold text-gray-800">₱{totals.totalIncome.toLocaleString()}</td>
-                    <td className="px-4 py-3 text-right font-semibold text-gray-800">100%</td>
+                        <span className="text-xs text-gray-500 w-10 text-right">{item.percent}%</span>
+                      </div>
+                    </td>
                   </tr>
-                </tfoot>
-              </table>
-            </div>
-          )}
-        </div>
-
-        <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
-          <div className="px-4 py-3 border-b border-gray-100">
-            <h3 className="font-semibold text-gray-800 text-sm">Top Paying Students</h3>
+                ))}
+              </tbody>
+              <tfoot className="bg-gray-50 border-t border-gray-100">
+                <tr>
+                  <td className="px-4 py-3 font-semibold text-gray-800">Total</td>
+                  <td className="px-4 py-3 text-right font-semibold text-gray-800">{revenueBreakdown.reduce((s, i) => s + i.count, 0)}</td>
+                  <td className="px-4 py-3 text-right font-semibold text-gray-800">₱{totals.totalIncome.toLocaleString()}</td>
+                  <td className="px-4 py-3 text-right font-semibold text-gray-800">100%</td>
+                </tr>
+              </tfoot>
+            </table>
           </div>
-          {topPayingStudents.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-10">
-              <PesoSign size={28} className="text-gray-300 mb-2" />
-              <p className="text-sm text-gray-500">No payment data</p>
-            </div>
-          ) : (
-            <div className="divide-y divide-gray-50">
-              {topPayingStudents.map((student, idx) => {
-                const medals = ['bg-amber-100 text-amber-700', 'bg-gray-200 text-gray-600', 'bg-orange-100 text-orange-700']
-                return (
-                  <div key={student.student_id || idx} className="px-4 py-3 hover:bg-gray-50 transition-colors">
-                    <div className="flex items-center gap-3">
-                      <div className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${medals[idx] || 'bg-gray-100 text-gray-600'}`}>
-                        {idx + 1}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="font-medium text-gray-800 text-sm truncate">{student.name}</p>
-                        <p className="text-xs text-gray-400">LRN: {student.lrn || 'N/A'} · {student.payment_count} payment(s)</p>
-                      </div>
-                      <span className="font-semibold text-green-600 text-sm shrink-0">₱{student.total_paid.toLocaleString()}</span>
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </div>
+        )}
       </div>
 
       <div className="bg-white rounded-2xl border border-gray-100 overflow-hidden">
@@ -505,17 +476,15 @@ export default function RevenuePage() {
             <div className="overflow-x-auto overflow-y-visible">
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 border-b border-gray-100">
-                  <tr className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-                    <th className="px-4 py-3 text-left">Date</th>
-                    <th className="px-4 py-3 text-left">Receipt No.</th>
-                    <th className="px-4 py-3 text-left">Payer Name</th>
-                    <th className="px-4 py-3 text-left hidden sm:table-cell">Type</th>
-                    <th className="px-4 py-3 text-left">Source</th>
-                    <th className="px-4 py-3 text-left hidden lg:table-cell">Item</th>
-                    <th className="px-4 py-3 text-right">Amount</th>
-                    <th className="px-4 py-3 text-left hidden md:table-cell">Method</th>
-                    <th className="px-4 py-3 text-center">Status</th>
-                  </tr>
+                <tr className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+                  <th className="px-4 py-3 text-left">Date</th>
+                  <th className="px-4 py-3 text-left">Receipt No.</th>
+                  <th className="px-4 py-3 text-left">Payer Name</th>
+                  <th className="px-4 py-3 text-left">Type</th>
+                  <th className="px-4 py-3 text-left hidden lg:table-cell">Item</th>
+                  <th className="px-4 py-3 text-right">Amount</th>
+                  <th className="px-4 py-3 text-left hidden md:table-cell">Method</th>
+                </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
                   {paginatedTransactions.map((txn) => (
@@ -537,7 +506,6 @@ export default function RevenuePage() {
                         </div>
                       </td>
                       <td className="px-4 py-3 hidden sm:table-cell text-gray-600 whitespace-nowrap">{txn.type || 'N/A'}</td>
-                      <td className="px-4 py-3">{getSourceBadge(txn.source || txn.type)}</td>
                       <td className="px-4 py-3 hidden lg:table-cell">
                         <span className="text-gray-600 text-xs truncate max-w-[160px] block">
                           {txn.products && txn.products[0] ? txn.products[0].name : txn.remarks || '-'}
@@ -552,7 +520,6 @@ export default function RevenuePage() {
                           <span className="capitalize text-xs">{txn.method || 'Cash'}</span>
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-center">{getStatusBadge(txn.status)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -585,8 +552,15 @@ export default function RevenuePage() {
         )}
       </div>
 
+      <div className="print-only print-staff-footer">
+        <div>
+          <p style={{ fontSize: '10px', fontWeight: 600, margin: 0 }}>{getPrintedBy()}</p>
+          <p style={{ fontSize: '8px', margin: 0, borderTop: '1px solid #000', paddingTop: '2px' }}>Prepared by (Staff)</p>
+        </div>
+      </div>
+
       {toast && (
-        <div className={`fixed bottom-6 right-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'}`}>
+        <div className={`fixed bottom-6 left-6 z-50 px-5 py-3 rounded-xl shadow-lg text-sm font-medium text-white transition-all animate-slide-up flex items-center gap-2 ${toast.type === 'error' ? 'bg-red-600' : 'bg-gray-800'}`}>
           {toast.type === 'error' ? <AlertCircle size={16} /> : <Check size={16} />}
           {toast.message}
         </div>
@@ -595,6 +569,7 @@ export default function RevenuePage() {
       <style>{`
         @keyframes slide-up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
         .animate-slide-up { animation: slide-up 0.3s ease-out; }
+        .print-only { display: none !important; }
         @media print {
           @page { size: A4 landscape; margin: 0.5in; }
           body * { visibility: hidden !important; }
@@ -607,11 +582,15 @@ export default function RevenuePage() {
           .print-report table { width: 100% !important; border-collapse: collapse !important; }
           .print-report th, .print-report td { border: 1px solid #ddd !important; padding: 4px 8px !important; font-size: 11px !important; }
           .print-report .bg-white { background: white !important; }
-          .print-stat-row { display: flex !important; flex-direction: row !important; justify-content: space-between !important; gap: 24px !important; }
-          .print-stat-item { flex: 1 !important; padding: 12px !important; }
-          .print-stat-item .text-xl { font-size: 16px !important; }
-          .print-stat-item .text-xs { font-size: 9px !important; }
+          .print-stat-row { display: flex !important; flex-direction: row !important; gap: 8px !important; margin-bottom: 10px !important; }
+          .print-stat-item { flex: 1 1 0 !important; padding: 6px 8px !important; display: flex !important; align-items: center !important; gap: 6px !important; }
+          .print-stat-item > div { display: none !important; }
+          .print-stat-item p { margin: 0 !important; }
+          .print-stat-item .text-xl { font-size: 11px !important; line-height: 1 !important; }
+          .print-stat-item .text-xs { font-size: 8px !important; line-height: 1 !important; margin-top: 0 !important; }
           .print-report .bg-gray-50 { background: #f9fafb !important; }
+          .print-only { display: block !important; visibility: visible !important; }
+          .print-staff-footer { display: flex !important; justify-content: flex-end !important; margin-top: 24px !important; }
         }
       `}</style>
     </div>
