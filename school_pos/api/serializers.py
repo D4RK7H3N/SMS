@@ -1360,8 +1360,19 @@ class StudentChargeSerializer(serializers.ModelSerializer):
 
     student_name = serializers.SerializerMethodField()
     lrn = serializers.CharField(source="student.lrn", read_only=True)
-    total_amount = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
-    balance = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    total_amount = serializers.DecimalField(
+        max_digits=12, decimal_places=2, read_only=True
+    )
+    balance = serializers.DecimalField(
+        max_digits=12, decimal_places=2, read_only=True
+    )
+    # Writable on CREATE only, so the cashier can open a charge that is already
+    # part-settled by the cash taken in that same transaction. The Payment row
+    # for that cash is written by the cashier flow, so this must NOT create
+    # another one (that would double-count revenue).
+    initial_paid = serializers.DecimalField(
+        max_digits=12, decimal_places=2, write_only=True, required=False
+    )
 
     class Meta:
         model = StudentCharge
@@ -1376,6 +1387,7 @@ class StudentChargeSerializer(serializers.ModelSerializer):
             "total_amount",
             "amount_paid",
             "balance",
+            "initial_paid",
             "source",
             "status",
             "notes",
@@ -1383,7 +1395,7 @@ class StudentChargeSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
-        # amount_paid and status are derived by the settle endpoint so a client
+        # amount_paid and status are derived by the pay action so a client
         # cannot mark a charge paid without paying it.
         read_only_fields = ["id", "amount_paid", "status", "created_at", "updated_at"]
 
@@ -1392,13 +1404,43 @@ class StudentChargeSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         qty = attrs.get("qty", getattr(self.instance, "qty", 1) or 1)
-        unit_price = attrs.get(
-            "unit_price", getattr(self.instance, "unit_price", 0)
-        )
+        unit_price = attrs.get("unit_price", getattr(self.instance, "unit_price", 0))
         if qty < 1:
             raise serializers.ValidationError({"qty": "Quantity must be at least 1."})
         if unit_price is None or unit_price < 0:
             raise serializers.ValidationError(
                 {"unit_price": "Unit price cannot be negative."}
             )
+
+        initial_paid = attrs.get("initial_paid")
+        if initial_paid is not None:
+            if self.instance is not None:
+                raise serializers.ValidationError(
+                    {
+                        "initial_paid": (
+                            "initial_paid only applies when the charge is created. "
+                            "Use the pay action to settle it later."
+                        )
+                    }
+                )
+            if initial_paid < 0:
+                raise serializers.ValidationError(
+                    {"initial_paid": "initial_paid cannot be negative."}
+                )
+            total = (unit_price or 0) * (qty or 1)
+            if initial_paid > total:
+                raise serializers.ValidationError(
+                    {
+                        "initial_paid": (
+                            f"initial_paid cannot exceed the total of {total}."
+                        )
+                    }
+                )
         return attrs
+
+    def create(self, validated_data):
+        initial_paid = validated_data.pop("initial_paid", None) or 0
+        charge = StudentCharge.objects.create(amount_paid=initial_paid, **validated_data)
+        charge.recompute_status()
+        charge.save(update_fields=["status"])
+        return charge
