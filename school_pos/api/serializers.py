@@ -9,7 +9,7 @@ from assessment.models import AssessmentType, StudentAssessment, AssessmentPayme
 from tours.models import EducationalTour, TourEnrollment, TourPayment
 from graduation.models import GraduationEvent, StudentGraduation, GraduationPayment
 from tracks.models import Track, Strand, Course, Section
-from payments.models import Payment
+from payments.models import Payment, StudentCharge
 from decimal import Decimal, DecimalException
 
 
@@ -1354,3 +1354,51 @@ class PaymentSerializer(serializers.ModelSerializer):
             validated_data["remarks"] = " - ".join(remarks_parts)
 
         return super().create(validated_data)
+
+class StudentChargeSerializer(serializers.ModelSerializer):
+    """A student still owes for a specific item (created by a partial payment)."""
+
+    student_name = serializers.SerializerMethodField()
+    lrn = serializers.CharField(source="student.lrn", read_only=True)
+    total_amount = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    balance = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+
+    class Meta:
+        model = StudentCharge
+        fields = [
+            "id",
+            "student",
+            "student_name",
+            "lrn",
+            "item_name",
+            "qty",
+            "unit_price",
+            "total_amount",
+            "amount_paid",
+            "balance",
+            "source",
+            "status",
+            "notes",
+            "reference_number",
+            "created_at",
+            "updated_at",
+        ]
+        # amount_paid and status are derived by the settle endpoint so a client
+        # cannot mark a charge paid without paying it.
+        read_only_fields = ["id", "amount_paid", "status", "created_at", "updated_at"]
+
+    def get_student_name(self, obj):
+        return f"{obj.student.first_name} {obj.student.last_name}".strip()
+
+    def validate(self, attrs):
+        qty = attrs.get("qty", getattr(self.instance, "qty", 1) or 1)
+        unit_price = attrs.get(
+            "unit_price", getattr(self.instance, "unit_price", 0)
+        )
+        if qty < 1:
+            raise serializers.ValidationError({"qty": "Quantity must be at least 1."})
+        if unit_price is None or unit_price < 0:
+            raise serializers.ValidationError(
+                {"unit_price": "Unit price cannot be negative."}
+            )
+        return attrs

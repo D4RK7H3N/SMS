@@ -1,5 +1,6 @@
 import os
 import socket
+import sys
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -77,8 +78,11 @@ if not DEBUG and (ALLOWED_HOSTS == ["*"] or "*" in ALLOWED_HOSTS):
         "ALLOWED_HOSTS must not contain '*' when DEBUG is False."
     )
 
-# 'testserver' is Django's test-runner hostname; never accept it in production.
-if not DEBUG and "testserver" in ALLOWED_HOSTS:
+# 'testserver' is Django's in-process test client hostname. Strip it from
+# production (it is never a legitimate public host) but keep it while the test
+# runner is active, otherwise every APIClient test 400s with DisallowedHost.
+_RUNNING_TESTS = len(sys.argv) > 1 and sys.argv[1] in {"test", "pytest"}
+if not DEBUG and not _RUNNING_TESTS and "testserver" in ALLOWED_HOSTS:
     ALLOWED_HOSTS.remove("testserver")
 
 # ============================================================================

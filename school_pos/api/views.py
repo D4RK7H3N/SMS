@@ -34,6 +34,7 @@ from .serializers import (
     StudentDetailSerializer,
     StudentDocumentSerializer,
     StudentDataSerializer,
+    StudentChargeSerializer,
     DormBuildingSerializer,
     DormRoomSerializer,
     DormAssignmentSerializer,
@@ -252,14 +253,20 @@ class StudentViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        queryset = Student.objects.all()
+        # Ordered so PageNumberPagination cannot return inconsistent pages
+        # (it warns and can repeat/skip rows on an unordered queryset).
+        queryset = Student.objects.all().order_by("-id")
 
         # Check if we should include dropout/inactive students
         include_inactive = (
             self.request.query_params.get("include_inactive", "false").lower() == "true"
         )
 
-        if not include_inactive:
+        # Hide inactive students from the LIST endpoint only. Applying this to
+        # every action broke get_object(): retrieve/update/partial_update on a
+        # dropout returned 404 "No Student matches the given query.", so
+        # editing a dropout record failed.
+        if self.action == "list" and not include_inactive:
             queryset = queryset.exclude(
                 status__in=["Drop-out", "Inactive", "Transferred"]
             )
@@ -565,11 +572,28 @@ class StudentViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def mark_dropout(self, request, pk=None):
         """Mark a student as dropout"""
+        from django.utils import timezone
+        from dropouts.models import Dropout as DropoutRecord
+
         student = self.get_object()
         reason = request.data.get("reason", "")
 
         student.status = "Drop-out"
         student.save()
+
+        # Keep the Dropout record in sync with Student.status. Previously only
+        # the status flag was set, so /api/dropouts/ and the dropout statistics
+        # endpoint stayed empty and the two sources of truth disagreed.
+        DropoutRecord.objects.update_or_create(
+            student=student,
+            defaults={
+                "dropout_date": request.data.get("dropout_date")
+                or timezone.now().date(),
+                "reason": reason,
+                "recorded_by": request.user.get_full_name()
+                or request.user.username,
+            },
+        )
 
         return Response(
             {
@@ -582,10 +606,16 @@ class StudentViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def reinstate(self, request, pk=None):
         """Reinstate a dropout student"""
+        from dropouts.models import Dropout as DropoutRecord
+
         student = self.get_object()
 
         student.status = "Active"
         student.save()
+
+        # Remove the paired Dropout record so the student leaves the
+        # dropout list entirely instead of lingering there as "Active".
+        DropoutRecord.objects.filter(student=student).delete()
 
         return Response(
             {
@@ -3036,9 +3066,15 @@ class RevenueViewSet(viewsets.ViewSet):
         graduation_payments = GraduationPayment.objects.all().select_related("student", "graduation_event")
 
         # Get general payments (Miscellaneous, Laboratory, Assessment, Other OR walk-in payments without a sale)
+        # The final clause is a backstop: rows written by older builds of the
+        # Cashier page never sent payment_type and are not walk-in, so they
+        # matched neither branch and vanished from Revenue entirely even though
+        # the money was collected. They are recovered here, with the type parsed
+        # back out of the free-text remarks ("Miscellaneous - Type - B Uniform").
         general_payments = Payment.objects.filter(
             Q(payment_type__in=['Miscellaneous', 'Laboratory', 'Assessment', 'Other'])
             | Q(is_walk_in=True, sale__isnull=True)
+            | Q(payment_type__isnull=True, sale__isnull=True, is_walk_in=False)
         ).select_related("student")
 
         # Filter POS payments (only those with a sale - actual POS transactions)
@@ -3369,6 +3405,7 @@ class RevenueViewSet(viewsets.ViewSet):
             Payment.objects.filter(
                 Q(payment_type__in=['Miscellaneous', 'Laboratory', 'Assessment', 'Other'])
                 | Q(is_walk_in=True, sale__isnull=True)
+                | Q(payment_type__isnull=True, sale__isnull=True, is_walk_in=False)
             ).aggregate(Sum("amount"))["amount__sum"] or 0
         )
         total_revenue = (
@@ -3391,6 +3428,7 @@ class RevenueViewSet(viewsets.ViewSet):
         general_count = Payment.objects.filter(
             Q(payment_type__in=['Miscellaneous', 'Laboratory', 'Assessment', 'Other'])
             | Q(is_walk_in=True, sale__isnull=True)
+            | Q(payment_type__isnull=True, sale__isnull=True, is_walk_in=False)
         ).count()
         total_transactions = (
             pos_count
@@ -3807,3 +3845,149 @@ class PaymentViewSet(viewsets.ModelViewSet):
     def get_serializer_class(self):
         from .serializers import PaymentSerializer
         return PaymentSerializer
+
+
+class StudentChargeViewSet(viewsets.ModelViewSet):
+    """Outstanding per-item balances (created when the cashier takes a partial payment)."""
+
+    serializer_class = StudentChargeSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        from payments.models import StudentCharge as Charge
+
+        queryset = Charge.objects.select_related("student").order_by("-created_at")
+
+        status_filter = self.request.query_params.get("status")
+        source = self.request.query_params.get("source")
+        student_id = self.request.query_params.get("student")
+        outstanding = self.request.query_params.get("outstanding", "").lower() == "true"
+
+        if status_filter:
+            queryset = queryset.filter(status=status_filter)
+        if source:
+            queryset = queryset.filter(source=source)
+        if student_id:
+            queryset = queryset.filter(student_id=student_id)
+        if outstanding:
+            queryset = queryset.exclude(status="paid")
+        return queryset
+
+    @action(detail=True, methods=["post"])
+    def pay(self, request, pk=None):
+        """Settle (part of) a charge and record the matching Payment."""
+        from decimal import Decimal, InvalidOperation
+        from payments.models import StudentCharge as Charge, Payment
+
+        charge = self.get_object()
+
+        raw = request.data.get("amount")
+        if raw in (None, ""):
+            return Response(
+                {"error": "amount is required"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            amount = Decimal(str(raw))
+        except (InvalidOperation, TypeError):
+            return Response(
+                {"error": "amount must be a number"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if amount <= 0:
+            return Response(
+                {"error": "amount must be greater than 0"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if amount > charge.balance:
+            return Response(
+                {
+                    "error": f"amount exceeds the remaining balance of {charge.balance}",
+                    "balance": str(charge.balance),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        method = request.data.get("payment_method") or "Cash"
+        Payment.objects.create(
+            student=charge.student,
+            amount=amount,
+            payment_method=method,
+            payment_type=charge.item_name,
+            status="completed",
+            remarks=f"Settlement: {charge.item_name} x{charge.qty}",
+            reference_number=request.data.get("reference_number") or None,
+        )
+
+        charge.amount_paid = (charge.amount_paid or 0) + amount
+        charge.recompute_status()
+        charge.save(update_fields=["amount_paid", "status", "updated_at"])
+
+        return Response(
+            {
+                "success": True,
+                "message": f"Recorded {amount} against {charge.item_name}",
+                "charge": self.get_serializer(charge).data,
+                "balance": str(charge.balance),
+            }
+        )
+
+    @action(detail=False, methods=["get"])
+    def summary(self, request):
+        """Outstanding totals per student, split by source.
+
+        grand = tuition_balance + item balances. Tuition-source charges are
+        excluded from the grand total because Student.tuition_balance already
+        reflects money taken against tuition, so counting both would double it.
+        """
+        from django.db.models import Sum
+        from django.db.models.functions import Coalesce
+        from payments.models import StudentCharge as Charge
+
+        rows = (
+            Charge.objects.exclude(status="paid")
+            .values("student_id")
+            .annotate(item_balance=Coalesce(Sum("unit_price"), 0))
+        )
+        # Amounts need per-row qty * unit_price - amount_paid, so compute in Python.
+        per_student = {}
+        for c in Charge.objects.exclude(status="paid").select_related("student"):
+            entry = per_student.setdefault(
+                c.student_id,
+                {
+                    "student_id": c.student_id,
+                    "student_name": f"{c.student.first_name} {c.student.last_name}".strip(),
+                    "lrn": c.student.lrn,
+                    "item_balance": 0,
+                    "tuition_charge_balance": 0,
+                    "item_count": 0,
+                    "items": [],
+                },
+            )
+            entry["items"].append(
+                {
+                    "id": c.id,
+                    "item_name": c.item_name,
+                    "qty": c.qty,
+                    "unit_price": str(c.unit_price),
+                    "amount_paid": str(c.amount_paid),
+                    "balance": str(c.balance),
+                    "source": c.source,
+                }
+            )
+            entry["item_count"] += 1
+            if c.source == "tuition":
+                entry["tuition_charge_balance"] += c.balance
+            else:
+                entry["item_balance"] += c.balance
+
+        return Response(
+            {
+                "students": list(per_student.values()),
+                "note": (
+                    "grand_total = Student.tuition_balance + item_balance; "
+                    "tuition_charge_balance is informational only."
+                ),
+            }
+        )
