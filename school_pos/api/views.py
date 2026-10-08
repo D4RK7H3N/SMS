@@ -629,6 +629,17 @@ class StudentViewSet(viewsets.ModelViewSet):
         """Preview students eligible for promotion"""
         promote_type = request.query_params.get("type", "all")
 
+        # "Already graduated" must be judged by a real StudentGraduation
+        # record, not by Student.enrollment_status. Bulk promote sets that
+        # string to "Graduated" without creating a graduation record, which
+        # hid every Grade 12 student from this page even though they are
+        # still sitting in Grade 12.
+        from graduation.models import StudentGraduation as StudentGraduationRec
+        not_graduated = ~Q(
+            id__in=StudentGraduationRec.objects.values("student_id")
+        )
+        graduated_qs = StudentGraduationRec.objects.values("student_id")
+
         preview = {
             "shs_grade_11": [],
             "shs_grade_12": [],
@@ -639,16 +650,18 @@ class StudentViewSet(viewsets.ModelViewSet):
         if promote_type in ["shs", "all"]:
             grade_11 = Student.objects.filter(
                 Q(level_type="SHS", shs_grade="11") |
-                Q(current_grade_level="Grade 11")
-            ).exclude(enrollment_status="Graduated").values(
+                Q(current_grade_level="Grade 11"),
+                not_graduated,
+            ).values(
                 "id", "first_name", "last_name", "lrn", "section", "track_strand"
             )
             preview["shs_grade_11"] = list(grade_11)
 
             grade_12 = Student.objects.filter(
                 Q(level_type="SHS", shs_grade="12") |
-                Q(current_grade_level="Grade 12")
-            ).exclude(enrollment_status="Graduated").values(
+                Q(current_grade_level="Grade 12"),
+                not_graduated,
+            ).values(
                 "id", "first_name", "last_name", "lrn", "section", "track_strand"
             )
             preview["shs_grade_12"] = list(grade_12)
@@ -657,8 +670,9 @@ class StudentViewSet(viewsets.ModelViewSet):
             year_1 = Student.objects.filter(
                 Q(level_type="BUN", college_year="1") |
                 Q(current_grade_level="1st Year Bundled") |
-                Q(current_grade_level="1st Year Tesda Accredited")
-            ).exclude(enrollment_status="Graduated").values(
+                Q(current_grade_level="1st Year Tesda Accredited"),
+                not_graduated,
+            ).values(
                 "id", "first_name", "last_name", "lrn", "section", "track_strand"
             )
             preview["bundled_year_1"] = list(year_1)
@@ -666,8 +680,9 @@ class StudentViewSet(viewsets.ModelViewSet):
             year_2 = Student.objects.filter(
                 Q(level_type="BUN", college_year="2") |
                 Q(current_grade_level="2nd Year Bundled") |
-                Q(current_grade_level="2nd Year Tesda Accredited")
-            ).exclude(enrollment_status="Graduated").values(
+                Q(current_grade_level="2nd Year Tesda Accredited"),
+                not_graduated,
+            ).values(
                 "id", "first_name", "last_name", "lrn", "section", "track_strand"
             )
             preview["bundled_year_2"] = list(year_2)
@@ -675,6 +690,30 @@ class StudentViewSet(viewsets.ModelViewSet):
         return Response(
             {
                 "preview": preview,
+                # Students who already ran through promotion. Surfaced so the
+                # page can explain an empty list instead of looking broken.
+                "already_promoted": {
+                    "shs_grade_12": list(
+                        Student.objects.filter(
+                            Q(level_type="SHS", shs_grade="12")
+                            | Q(current_grade_level="Grade 12"),
+                            id__in=graduated_qs,
+                        ).values(
+                            "id", "first_name", "last_name", "lrn", "section",
+                            "track_strand", "enrollment_status", "current_grade_level",
+                        )
+                    ),
+                    "bundled_year_2": list(
+                        Student.objects.filter(
+                            Q(level_type="BUN", college_year="2")
+                            | Q(current_grade_level__icontains="2nd Year"),
+                            id__in=graduated_qs,
+                        ).values(
+                            "id", "first_name", "last_name", "lrn", "section",
+                            "track_strand", "enrollment_status", "current_grade_level",
+                        )
+                    ),
+                },
                 "counts": {
                     "shs_grade_11_to_12": len(preview["shs_grade_11"]),
                     "shs_grade_12_to_graduate": len(preview["shs_grade_12"]),
@@ -687,16 +726,26 @@ class StudentViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["post"])
     def promote_students(self, request):
         """Promote students to next year level"""
+        from graduation.models import StudentGraduation as StudentGraduationRec
+
         promote_type = request.data.get("type", "all")
         promoted_count = 0
         graduated_count = 0
+
+        # Same rule as promotion_preview: graduation is judged by an actual
+        # StudentGraduation record, not the enrollment_status string. Using the
+        # string made Promote a silent no-op for anyone bulk-promoted before.
+        not_graduated = ~Q(
+            id__in=StudentGraduationRec.objects.values("student_id")
+        )
 
         try:
             if promote_type in ["shs", "all"]:
                 grade_11_students = Student.objects.filter(
                     Q(level_type="SHS", shs_grade="11") |
-                    Q(current_grade_level="Grade 11")
-                ).exclude(enrollment_status="Graduated")
+                    Q(current_grade_level="Grade 11"),
+                not_graduated,
+                )
 
                 for student in grade_11_students:
                     student.level_type = "SHS"
@@ -726,8 +775,9 @@ class StudentViewSet(viewsets.ModelViewSet):
 
                 grade_12_students = Student.objects.filter(
                     Q(level_type="SHS", shs_grade="12") |
-                    Q(current_grade_level="Grade 12")
-                ).exclude(enrollment_status="Graduated")
+                    Q(current_grade_level="Grade 12"),
+                not_graduated,
+                )
 
                 for student in grade_12_students:
                     student.level_type = "SHS"
@@ -740,8 +790,9 @@ class StudentViewSet(viewsets.ModelViewSet):
                 year_1_students = Student.objects.filter(
                     Q(level_type="BUN", college_year="1") |
                     Q(current_grade_level="1st Year Bundled") |
-                    Q(current_grade_level="1st Year Tesda Accredited")
-                ).exclude(enrollment_status="Graduated")
+                    Q(current_grade_level="1st Year Tesda Accredited"),
+                not_graduated,
+                )
 
                 for student in year_1_students:
                     student.level_type = "BUN"
@@ -775,8 +826,9 @@ class StudentViewSet(viewsets.ModelViewSet):
                 year_2_students = Student.objects.filter(
                     Q(level_type="BUN", college_year="2") |
                     Q(current_grade_level="2nd Year Bundled") |
-                    Q(current_grade_level="2nd Year Tesda Accredited")
-                ).exclude(enrollment_status="Graduated")
+                    Q(current_grade_level="2nd Year Tesda Accredited"),
+                not_graduated,
+                )
 
                 for student in year_2_students:
                     student.level_type = "BUN"
