@@ -3124,7 +3124,7 @@ class RevenueViewSet(viewsets.ViewSet):
         # the money was collected. They are recovered here, with the type parsed
         # back out of the free-text remarks ("Miscellaneous - Type - B Uniform").
         general_payments = Payment.objects.filter(
-            Q(payment_type__in=['Miscellaneous', 'Laboratory', 'Assessment', 'Other'])
+            Q(payment_type__in=['Miscellaneous', 'Laboratory', 'Assessment', 'Other', 'Graduation'])
             | Q(is_walk_in=True, sale__isnull=True)
             | Q(payment_type__isnull=True, sale__isnull=True, is_walk_in=False)
         ).select_related("student")
@@ -3455,7 +3455,7 @@ class RevenueViewSet(viewsets.ViewSet):
         )
         total_general = (
             Payment.objects.filter(
-                Q(payment_type__in=['Miscellaneous', 'Laboratory', 'Assessment', 'Other'])
+                Q(payment_type__in=['Miscellaneous', 'Laboratory', 'Assessment', 'Other', 'Graduation'])
                 | Q(is_walk_in=True, sale__isnull=True)
                 | Q(payment_type__isnull=True, sale__isnull=True, is_walk_in=False)
             ).aggregate(Sum("amount"))["amount__sum"] or 0
@@ -3478,7 +3478,7 @@ class RevenueViewSet(viewsets.ViewSet):
         tour_count = TourPayment.objects.count()
         graduation_count = GraduationPayment.objects.count()
         general_count = Payment.objects.filter(
-            Q(payment_type__in=['Miscellaneous', 'Laboratory', 'Assessment', 'Other'])
+            Q(payment_type__in=['Miscellaneous', 'Laboratory', 'Assessment', 'Other', 'Graduation'])
             | Q(is_walk_in=True, sale__isnull=True)
             | Q(payment_type__isnull=True, sale__isnull=True, is_walk_in=False)
         ).count()
@@ -3769,7 +3769,7 @@ class RevenueViewSet(viewsets.ViewSet):
                     created_at__gte=start_date,
                     created_at__lt=end_date,
                 ).filter(
-                    Q(payment_type__in=['Miscellaneous', 'Laboratory', 'Assessment', 'Other'])
+                    Q(payment_type__in=['Miscellaneous', 'Laboratory', 'Assessment', 'Other', 'Graduation'])
                     | Q(is_walk_in=True, sale__isnull=True)
                 )
                 .select_related("student")
