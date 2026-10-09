@@ -638,7 +638,12 @@ class StudentViewSet(viewsets.ModelViewSet):
 
         level_type = (request.data.get("level_type") or "").strip()
         grade_level = (request.data.get("grade_level") or "").strip()
+        track = (request.data.get("track") or "").strip()
+        strand = (request.data.get("strand") or "").strip()
+        # Back-compat: older callers sent one combined track_strand string.
         track_strand = (request.data.get("track_strand") or "").strip()
+        if not strand and not track:
+            strand = track_strand
         target_section = (request.data.get("section") or "").strip()
         include_dropouts = str(request.data.get("include_dropouts", "")).lower() in (
             "true",
@@ -647,10 +652,10 @@ class StudentViewSet(viewsets.ModelViewSet):
         )
         dry_run = str(request.data.get("dry_run", "true")).lower() in ("true", "1", "yes")
 
-        if not level_type or not grade_level or not track_strand:
+        if not level_type or not grade_level or not (track or strand):
             return Response(
                 {
-                    "error": "level_type, grade_level and track_strand are all required"
+                    "error": "level_type, grade_level and a track/strand are all required"
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
@@ -674,19 +679,59 @@ class StudentViewSet(viewsets.ModelViewSet):
             grade_q = Q(current_grade_level__iexact=raw)
         qs = qs.filter(grade_q)
 
-        # Match the track the same way the app stores it. Student.track_strand
-        # holds either the raw code ("ICT-PROG") or a display name
-        # ("ICT Computer Service System"), so compare against both the stored
-        # value and the strand/track display names.
-        if track_strand:
-            qs = qs.filter(
-                Q(track_strand__iexact=track_strand)
-                | Q(track_strand__icontains=track_strand)
-                | Q(strand__name__iexact=track_strand)
-                | Q(strand__track__name__iexact=track_strand)
-                | Q(strand__track__name__icontains=track_strand)
-                | Q(track_strand__icontains=track_strand.split("-")[0])
-            )
+        # Track and Strand are separate concepts: pick the track, then the
+        # strand under it. Student.track_strand is unreliable (it holds a
+        # strand code for some rows, a display name for others, and nothing
+        # for a few), so prefer the strand FK and fall back to matching the
+        # stored string against strand code AND name.
+        from tracks.models import Strand as StrandModel, Track as TrackModel
+
+        strand_q = Q()
+        strand_obj = None
+
+        if strand:
+            # Accept a strand id, its code, or its name.
+            if str(strand).isdigit():
+                strand_obj = StrandModel.objects.filter(pk=int(strand)).first()
+            if strand_obj is None:
+                strand_obj = StrandModel.objects.filter(code__iexact=strand).first()
+            if strand_obj is None:
+                strand_obj = StrandModel.objects.filter(name__iexact=strand).first()
+
+            if strand_obj is not None:
+                if track:
+                    # The strand must belong to the chosen track.
+                    track_obj = TrackModel.objects.filter(
+                        Q(pk=int(track)) | Q(code__iexact=track) | Q(name__iexact=track)
+                    ).first() if str(track).isdigit() else (
+                        TrackModel.objects.filter(
+                            Q(code__iexact=track) | Q(name__iexact=track)
+                        ).first()
+                    )
+                    if track_obj is None or strand_obj.track_id != track_obj.pk:
+                        return Response(
+                            {"error": f"Strand '{strand}' does not belong to track '{track}'."},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                strand_q = Q(strand=strand_obj.pk)
+                strand_q |= Q(track_strand__iexact=strand_obj.name)
+                strand_q |= Q(track_strand__iexact=strand_obj.code)
+            else:
+                strand_q = Q(strand__name__iexact=strand) | Q(track_strand__iexact=strand)
+
+        if track:
+            if str(track).isdigit():
+                track_q = Q(strand__track_id=int(track))
+            else:
+                track_q = (
+                    Q(strand__track__code__iexact=track)
+                    | Q(strand__track__name__iexact=track)
+                    | Q(track_strand__iexact=track)
+                )
+            strand_q = strand_q & track_q if strand else track_q
+
+        if strand_q:
+            qs = qs.filter(strand_q)
 
         if not include_dropouts:
             qs = qs.exclude(status__in=["Drop-out", "Inactive", "Transferred"])
@@ -773,6 +818,22 @@ class StudentViewSet(viewsets.ModelViewSet):
             else "unknown"
         )
         now = timezone.now()
+        # What to write into the free-text Student.track_strand column. Prefer
+        # the strand display name, then its code, then whatever was selected.
+        # (Student.strand FK stays untouched unless an explicit strand was given.)
+        strand_label = ""
+        if strand:
+            strand_label = (
+                (strand_obj.name if strand_obj is not None else strand) or ""
+            ).strip()
+        elif track:
+            strand_label = track
+        # Rows whose stored value already equals the strand code should be
+        # considered unchanged, so compare against both forms.
+        acceptable_labels = {strand_label}
+        if strand_obj is not None:
+            acceptable_labels.update({strand_obj.name, strand_obj.code})
+
         # Only touch students in the cohort, so a crafted id list cannot reach
         # students outside the selected track/grade.
         scoped = qs.filter(id__in=ids)
@@ -781,18 +842,23 @@ class StudentViewSet(viewsets.ModelViewSet):
             updated = 0
             for student in scoped:
                 # Skip no-op writes so already-correct rows are not churned.
-                if (student.section or "").strip() == target_section and (
-                    student.track_strand or ""
-                ).strip() == track_strand:
+                if (
+                    (student.section or "").strip() == target_section
+                    and (student.track_strand or "").strip() in acceptable_labels
+                    and (not strand or student.strand_id == getattr(strand_obj, "pk", None) or student.strand_id)
+                ):
                     continue
                 student.section = target_section
-                student.track_strand = track_strand
+                student.track_strand = strand_label
+                if strand_obj is not None:
+                    student.strand = strand_obj
                 student.section_assigned_by = actor
                 student.section_assigned_at = now
                 student.save(
                     update_fields=[
                         "section",
                         "track_strand",
+                        "strand",
                         "section_assigned_by",
                         "section_assigned_at",
                     ]
@@ -807,7 +873,8 @@ class StudentViewSet(viewsets.ModelViewSet):
                 "updated": updated,
                 "skipped_no_change": len(ids) - updated,
                 "section": target_section,
-                "track_strand": track_strand,
+                "track": track,
+                "strand": strand_label,
                 "assigned_by": actor,
             }
         )
