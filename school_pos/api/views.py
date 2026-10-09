@@ -297,6 +297,33 @@ class StudentViewSet(viewsets.ModelViewSet):
 
         student = serializer.save()
 
+        # Some clients (e.g. the Students edit form) send `current_grade_level`
+        # instead of the raw grade columns. That field is not writable on the
+        # serializer, so it was being dropped and current_grade_level was then
+        # recomputed from the stale shs_grade/college_year - silently undoing
+        # the change the user just made. Mirror the incoming label onto the raw
+        # columns so the derived value below reflects the requested grade.
+        try:
+            incoming_grade = self.request.data.get("current_grade_level")
+        except Exception:
+            incoming_grade = None
+        if incoming_grade:
+            import re as _re
+
+            # Unanchored: the label is usually "Grade 12" (number is not the
+            # first character) or "1st Year Bundled" (number is).
+            m = _re.search(r"(\d+)", str(incoming_grade))
+            if m:
+                num = m.group(1)
+                if _re.search(r"year", str(incoming_grade), _re.IGNORECASE):
+                    student.college_year = num
+                    if student.level_type == "SHS":
+                        student.shs_grade = None
+                else:
+                    student.shs_grade = num
+                    if student.level_type in ("BUN", "COL"):
+                        student.college_year = None
+
         new_shs_grade = student.shs_grade
         new_college_year = student.college_year
         new_enrollment_status = getattr(student, 'enrollment_status', None)
@@ -307,8 +334,15 @@ class StudentViewSet(viewsets.ModelViewSet):
                     student.current_grade_level = "Grade 12"
                 elif new_shs_grade == "11":
                     student.current_grade_level = "Grade 11"
-                else:
+                elif new_shs_grade:
                     student.current_grade_level = f"Grade {new_shs_grade}"
+                else:
+                    # No SHS grade set (e.g. switched to a year level):
+                    # leave the existing value alone rather than writing
+                    # "Grade None".
+                    student.current_grade_level = (
+                        student.current_grade_level or "N/A"
+                    )
 
                 if old_enrollment_status != "Graduated" and new_enrollment_status == "Graduated":
                     pass
