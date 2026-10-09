@@ -213,6 +213,8 @@ class StudentSerializer(serializers.ModelSerializer):
             "track_name",
             "strand_name",
             "section",
+            "section_assigned_by",
+            "section_assigned_at",
             "section_input",
             "course",
             "course_fk",

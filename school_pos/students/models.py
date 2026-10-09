@@ -93,6 +93,10 @@ class Student(models.Model):
         verbose_name="Course",
     )
     section = models.CharField(max_length=50, blank=True, null=True)
+    # Audit trail for bulk section assignment. Bulk assign rewrites academic
+    # placement in one shot, so we record who did it and when.
+    section_assigned_by = models.CharField(max_length=150, blank=True, null=True)
+    section_assigned_at = models.DateTimeField(blank=True, null=True)
     course = models.CharField(max_length=200, blank=True, null=True)
     section_strand_course = models.CharField(max_length=200, blank=True, null=True)
     academic_records = models.TextField(blank=True, null=True)

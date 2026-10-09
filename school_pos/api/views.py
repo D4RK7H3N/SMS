@@ -624,6 +624,194 @@ class StudentViewSet(viewsets.ModelViewSet):
             }
         )
 
+    @action(detail=False, methods=["post"])
+    def bulk_assign_section(self, request):
+        """Bulk-assign section (and track/strand) to a cohort of students.
+
+        Two-phase by design: call with `dry_run: true` to get the preview and
+        per-student verdicts, then repeat with the chosen ids to apply. The apply
+        runs in a single transaction so a partial bulk assignment cannot happen.
+        """
+        from django.db import transaction
+        from django.utils import timezone
+        from tracks.models import Section as SectionModel
+
+        level_type = (request.data.get("level_type") or "").strip()
+        grade_level = (request.data.get("grade_level") or "").strip()
+        track_strand = (request.data.get("track_strand") or "").strip()
+        target_section = (request.data.get("section") or "").strip()
+        include_dropouts = str(request.data.get("include_dropouts", "")).lower() in (
+            "true",
+            "1",
+            "yes",
+        )
+        dry_run = str(request.data.get("dry_run", "true")).lower() in ("true", "1", "yes")
+
+        if not level_type or not grade_level or not track_strand:
+            return Response(
+                {
+                    "error": "level_type, grade_level and track_strand are all required"
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # --- build the cohort ---
+        qs = Student.objects.all()
+        qs = qs.filter(level_type=level_type)
+
+        # Grade can be given as a human label ("Grade 11") or the raw column
+        # value ("11" / "1" / "2"). Accept both, and fall back to
+        # current_grade_level so a student whose raw column drifted still
+        # matches the label shown in the UI.
+        raw = grade_level
+        m = __import__("re").match(r"(\d+)", raw)
+        grade_q = Q()
+        if m:
+            num = m.group(1)
+            grade_q = Q(shs_grade=num, college_year=num)
+            grade_q |= Q(current_grade_level__iexact=raw)
+        else:
+            grade_q = Q(current_grade_level__iexact=raw)
+        qs = qs.filter(grade_q)
+
+        # Match the track the same way the app stores it. Student.track_strand
+        # holds either the raw code ("ICT-PROG") or a display name
+        # ("ICT Computer Service System"), so compare against both the stored
+        # value and the strand/track display names.
+        if track_strand:
+            qs = qs.filter(
+                Q(track_strand__iexact=track_strand)
+                | Q(track_strand__icontains=track_strand)
+                | Q(strand__name__iexact=track_strand)
+                | Q(strand__track__name__iexact=track_strand)
+                | Q(strand__track__name__icontains=track_strand)
+                | Q(track_strand__icontains=track_strand.split("-")[0])
+            )
+
+        if not include_dropouts:
+            qs = qs.exclude(status__in=["Drop-out", "Inactive", "Transferred"])
+
+        candidates = list(
+            qs.order_by("last_name", "first_name").values(
+                "id",
+                "first_name",
+                "last_name",
+                "lrn",
+                "section",
+                "track_strand",
+                "status",
+                "current_grade_level",
+            )
+        )
+
+        # --- dry run: report only, no writes ---
+        if dry_run:
+            if not target_section:
+                return Response(
+                    {
+                        "error": "section is required to build the preview",
+                        "count": len(candidates),
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            moving, staying = [], []
+            for s in candidates:
+                row = dict(s)
+                row["already_in_target"] = (s["section"] or "").strip() == target_section
+                (staying if row["already_in_target"] else moving).append(row)
+            return Response(
+                {
+                    "dry_run": True,
+                    "count": len(candidates),
+                    "moving": moving,
+                    "staying": staying,
+                    "excluded_dropouts": (
+                        Student.objects.filter(
+                            level_type=level_type, status__in=["Drop-out", "Inactive", "Transferred"]
+                        ).count()
+                    ),
+                }
+            )
+
+        # --- apply ---
+        if not target_section:
+            return Response(
+                {"error": "section is required"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        ids = request.data.get("student_ids")
+        if ids is None:
+            ids = [s["id"] for s in candidates]
+        else:
+            try:
+                ids = [int(i) for i in ids]
+            except (TypeError, ValueError):
+                return Response(
+                    {"error": "student_ids must be a list of integers"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        # The section must already exist, otherwise StudentsPage (which groups
+        # by section name) will not find it. Compare case-insensitively.
+        known = set(
+            SectionModel.objects.values_list("name", flat=True).distinct()
+        )
+        known_lower = {str(n).strip().lower() for n in known}
+        if target_section.strip().lower() not in known_lower:
+            return Response(
+                {
+                    "error": f"Section '{target_section}' does not exist. Create it first.",
+                    "known_sections": sorted(str(n) for n in known),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        actor = (
+            request.user.get_full_name() or request.user.username
+            if request.user and request.user.is_authenticated
+            else "unknown"
+        )
+        now = timezone.now()
+        # Only touch students in the cohort, so a crafted id list cannot reach
+        # students outside the selected track/grade.
+        scoped = qs.filter(id__in=ids)
+
+        with transaction.atomic():
+            updated = 0
+            for student in scoped:
+                # Skip no-op writes so already-correct rows are not churned.
+                if (student.section or "").strip() == target_section and (
+                    student.track_strand or ""
+                ).strip() == track_strand:
+                    continue
+                student.section = target_section
+                student.track_strand = track_strand
+                student.section_assigned_by = actor
+                student.section_assigned_at = now
+                student.save(
+                    update_fields=[
+                        "section",
+                        "track_strand",
+                        "section_assigned_by",
+                        "section_assigned_at",
+                    ]
+                )
+                updated += 1
+
+        return Response(
+            {
+                "success": True,
+                "dry_run": False,
+                "requested": len(ids),
+                "updated": updated,
+                "skipped_no_change": len(ids) - updated,
+                "section": target_section,
+                "track_strand": track_strand,
+                "assigned_by": actor,
+            }
+        )
+
     @action(detail=False, methods=["get"])
     def promotion_preview(self, request):
         """Preview students eligible for promotion"""
