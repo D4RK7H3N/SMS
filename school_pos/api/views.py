@@ -623,7 +623,15 @@ class StudentViewSet(viewsets.ModelViewSet):
             defaults={
                 "dropout_date": request.data.get("dropout_date")
                 or timezone.now().date(),
+                # Capture where they were at the time, before any later edits.
+                "last_grade_level": (
+                    request.data.get("last_grade_level")
+                    or student.current_grade_level
+                    or None
+                ),
+                "last_section": request.data.get("last_section") or student.section or None,
                 "reason": reason,
+                "notes": request.data.get("notes") or None,
                 "recorded_by": request.user.get_full_name()
                 or request.user.username,
             },

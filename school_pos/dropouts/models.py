@@ -11,6 +11,10 @@ class Dropout(models.Model):
         related_name='dropout_record'
     )
     dropout_date = models.DateField()
+    # Where the student was when they dropped out. Captured separately from
+    # Student.section/current_grade_level, which keep changing afterwards.
+    last_grade_level = models.CharField(max_length=50, blank=True, null=True)
+    last_section = models.CharField(max_length=100, blank=True, null=True)
     reason = models.TextField(blank=True, null=True)
     notes = models.TextField(blank=True, null=True)
     recorded_by = models.CharField(max_length=200, blank=True, null=True)
