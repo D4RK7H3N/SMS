@@ -29,6 +29,22 @@ from assessment.models import AssessmentType, StudentAssessment, AssessmentPayme
 from tours.models import EducationalTour, TourEnrollment, TourPayment
 from graduation.models import GraduationEvent, StudentGraduation, GraduationPayment
 from payments.models import Payment
+
+
+def _or_no(ref, date_value, fallback_id):
+    """Use stored reference; fallback to OR-YYYY-NNNNN from date + id.
+
+    Module level so both RevenueViewSet.list() and RevenueViewSet.report()
+    can use it (it was previously nested inside list(), which made report()
+    raise NameError).
+    """
+    if ref:
+        return ref
+    try:
+        yr = date_value.year
+    except Exception:
+        yr = timezone.now().year
+    return f"OR-{yr}-{int(fallback_id):05d}"
 from .serializers import (
     StudentSerializer,
     StudentDetailSerializer,
@@ -3376,16 +3392,6 @@ class RevenueViewSet(viewsets.ViewSet):
         date_from = request.query_params.get("date_from", "")
         date_to = request.query_params.get("date_to", "")
 
-        def _or_no(ref, date_value, fallback_id):
-            """Use stored reference; fallback to OR-YYYY-NNNNN from date + id."""
-            if ref:
-                return ref
-            try:
-                yr = date_value.year
-            except Exception:
-                yr = timezone.now().year
-            return f"OR-{yr}-{int(fallback_id):05d}"
-
         revenue_list = []
 
         # Get POS payments with sale items (only completed, and only those with actual sales)
@@ -4086,7 +4092,7 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": customer,
                         "amount": float(payment.amount),
                         "method": payment.payment_method,
-                        "reference": _or_no(payment.reference_number, payment.payment_date, payment.id),
+                        "reference": _or_no(payment.reference_number, payment.created_at, payment.id),
                         "payment_type": payment.payment_type or "General",
                         "is_walk_in": payment.is_walk_in,
                         "remarks": payment.remarks,
