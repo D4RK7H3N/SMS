@@ -1446,3 +1446,48 @@ class StudentChargeSerializer(serializers.ModelSerializer):
         charge.recompute_status()
         charge.save(update_fields=["status"])
         return charge
+
+
+class TuitionFeeStructureSerializer(serializers.ModelSerializer):
+    """Serializer for the configurable per-level tuition fee structure."""
+
+    level_display = serializers.CharField(
+        source="get_level_type_display", read_only=True
+    )
+    valid_grades = serializers.SerializerMethodField()
+
+    class Meta:
+        model = TuitionFeeStructure
+        fields = [
+            "id",
+            "level_type",
+            "level_display",
+            "grade_level",
+            "valid_grades",
+            "base_fee",
+            "description",
+            "is_active",
+            "effective_date",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["created_at", "updated_at"]
+
+    def get_valid_grades(self, obj):
+        return TuitionFeeStructure.GRADES_BY_LEVEL.get(obj.level_type, [])
+
+    def validate(self, attrs):
+        level_type = attrs.get("level_type") or getattr(
+            self.instance, "level_type", None
+        )
+        grade_level = attrs.get("grade_level") or getattr(
+            self.instance, "grade_level", None
+        )
+        valid = TuitionFeeStructure.GRADES_BY_LEVEL.get(level_type, [])
+        if valid and grade_level not in valid:
+            raise serializers.ValidationError(
+                {
+                    "grade_level": f"{level_type} only supports: {', '.join(valid)}"
+                }
+            )
+        return attrs

@@ -31,6 +31,41 @@ from graduation.models import GraduationEvent, StudentGraduation, GraduationPaym
 from payments.models import Payment
 
 
+def resolve_tuition_fee(level_type, grade_level):
+    """Look up the configured tuition fee for a level + grade level.
+
+    Returns a Decimal, or 0 when no fee is configured. Never guesses - the old
+    behaviour hardcoded 11000 (SHS) / 16000 (BUN) regardless of grade level or
+    any real configuration.
+    """
+    if not level_type:
+        return Decimal("0")
+
+    level_type = str(level_type).upper()
+    grade_level = str(grade_level or "").strip()
+
+    qs = TuitionFeeStructure.objects.filter(level_type=level_type, is_active=True)
+
+    # Normalise loose grade input: "11", "Grade 11", "G11", 11
+    grade_level = grade_level.replace("Grade", "").replace("Year", "").strip()
+    ordinals = {"1": "1st Year", "2": "2nd Year"}
+
+    if level_type == "SHS":
+        digits = grade_level.replace("G", "").strip()
+        if digits in ("11", "12"):
+            row = qs.filter(grade_level=f"Grade {digits}").first()
+        else:
+            row = qs.filter(grade_level="Grade 11").first()
+    else:
+        digits = grade_level.replace("Y", "").strip()
+        wanted = ordinals.get(digits)
+        row = qs.filter(grade_level=wanted).first() if wanted else None
+        if not row:
+            row = qs.filter(grade_level="1st Year").first()
+
+    return row.base_fee if row else Decimal("0")
+
+
 def _or_no(ref, date_value, fallback_id):
     """Use stored reference; fallback to OR-YYYY-NNNNN from date + id.
 
@@ -61,6 +96,7 @@ from .serializers import (
     TuitionPaymentSerializer,
     TuitionRecordSerializer,
     AssessmentTypeSerializer,
+    TuitionFeeStructureSerializer,
     StudentAssessmentSerializer,
     AssessmentPaymentSerializer,
     EducationalTourSerializer,
@@ -419,7 +455,7 @@ class StudentViewSet(viewsets.ModelViewSet):
                         and student.tuition_fee > 0
                     )
                     if was_payee:
-                        additional = Decimal("11000")
+                        additional = resolve_tuition_fee("SHS", "Grade 12")
                         student.tuition_balance = current_balance + additional
                         student.enrollment_status = "Continuing"
                         if not student.custom_tuition_fee:
@@ -441,7 +477,7 @@ class StudentViewSet(viewsets.ModelViewSet):
                         and student.tuition_fee > 0
                     )
                     if was_payee:
-                        additional = Decimal("16000")
+                        additional = resolve_tuition_fee("BUN", "2nd Year")
                         student.tuition_balance = current_balance + additional
                         student.enrollment_status = "Continuing"
                         if not student.custom_tuition_fee:
@@ -1072,7 +1108,9 @@ class StudentViewSet(viewsets.ModelViewSet):
                             if student.tuition_balance
                             else Decimal("0")
                         )
-                        additional_tuition = Decimal("11000")
+                        additional_tuition = resolve_tuition_fee(
+                            "SHS", "Grade 12"
+                        )
                         student.tuition_balance = current_balance + additional_tuition
                     except Exception as e:
                         logger.exception(
@@ -1081,7 +1119,7 @@ class StudentViewSet(viewsets.ModelViewSet):
                             getattr(student, "id", None),
                             type(e).__name__,
                         )
-                        student.tuition_balance = 11000
+                        student.tuition_balance = 0
 
                     student.save()
                     promoted_count += 1
@@ -1119,7 +1157,7 @@ class StudentViewSet(viewsets.ModelViewSet):
                             if student.tuition_balance
                             else Decimal("0")
                         )
-                        additional_tuition = Decimal("16000")
+                        additional_tuition = resolve_tuition_fee("BUN", "2nd Year")
                         student.tuition_balance = current_balance + additional_tuition
                         if not student.custom_tuition_fee or float(student.custom_tuition_fee) < float(additional_tuition):
                             student.custom_tuition_fee = additional_tuition
@@ -1130,8 +1168,8 @@ class StudentViewSet(viewsets.ModelViewSet):
                             getattr(student, "id", None),
                             type(e).__name__,
                         )
-                        student.tuition_balance = 16000
-                        student.custom_tuition_fee = 16000
+                        student.tuition_balance = 0
+                        student.custom_tuition_fee = 0
 
                     student.save()
                     promoted_count += 1
@@ -1323,28 +1361,18 @@ class StudentViewSet(viewsets.ModelViewSet):
                     if enrollment_status not in valid_statuses:
                         enrollment_status = "New"
 
-                    # Calculate tuition balance
+                    # Tuition: only ever set from an explicit Tuition column.
+                    # No auto-calculation from status - the fee structure is not
+                    # inferred here, tuition is assigned manually per student
+                    # afterwards. Anything unparseable leaves the balance at 0.
                     tuition_balance = 0
                     if tuition:
                         try:
                             tuition_balance = float(tuition)
-                        except ValueError:
-                            pass
-                    else:
-                        if enrollment_status == "New":
+                        except (ValueError, TypeError):
                             tuition_balance = 0
-                        elif enrollment_status == "Transferee":
-                            if level_type == "BUN":
-                                tuition_balance = round(16000 * 0.7)
-                            elif level_type == "SHS":
-                                tuition_balance = round(11000 * 0.7)
-                        else:  # Continuing, ALS Graduate
-                            if level_type == "BUN":
-                                tuition_balance = 16000
-                            elif level_type == "SHS":
-                                tuition_balance = 11000
 
-                    # Determine SHS grade or college year
+                    # Determine SHS grade or bundled year (only 1st/2nd Year)
                     shs_grade = None
                     college_year = None
                     if level_type == "SHS":
@@ -1352,13 +1380,9 @@ class StudentViewSet(viewsets.ModelViewSet):
                             shs_grade = "12"
                         else:
                             shs_grade = "11"
-                    elif level_type in ["BUN", "COL"]:
+                    elif level_type in ("BUN", "COL"):
                         if "2" in str(grade_level):
                             college_year = "2"
-                        elif "3" in str(grade_level):
-                            college_year = "3"
-                        elif "4" in str(grade_level):
-                            college_year = "4"
                         else:
                             college_year = "1"
 
@@ -2619,6 +2643,44 @@ class GraduationPaymentViewSet(viewsets.ModelViewSet):
 
 
 # ============== ASSESSMENT VIEWSETS ==============
+
+
+class TuitionFeeStructureViewSet(viewsets.ModelViewSet):
+    """Configurable tuition fees per level + grade level.
+
+    Replaces the previously hardcoded 11000 (SHS) / 16000 (BUN) amounts that
+    were scattered across enrollment, bulk upload and student creation.
+    """
+
+    queryset = TuitionFeeStructure.objects.all()
+    serializer_class = TuitionFeeStructureSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        qs = TuitionFeeStructure.objects.all()
+        if self.action == "list":
+            level = self.request.query_params.get("level_type")
+            if level:
+                qs = qs.filter(level_type=level)
+            # Default to active only, but allow ?all=true to see inactive.
+            if self.request.query_params.get("all") != "true":
+                qs = qs.filter(is_active=True)
+        return qs
+
+    @action(detail=False, methods=["get"])
+    def levels(self, request):
+        """List level types with their valid grade levels, for populating UI."""
+        return Response(
+            [
+                {
+                    "level_type": code,
+                    "label": label,
+                    "grade_levels": TuitionFeeStructure.GRADES_BY_LEVEL.get(code, []),
+                }
+                for code, label in TuitionFeeStructure.LEVEL_CHOICES
+                if code in ("SHS", "BUN")
+            ]
+        )
 
 
 class AssessmentTypeViewSet(viewsets.ModelViewSet):

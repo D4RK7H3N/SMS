@@ -8,6 +8,7 @@ from django.contrib.auth.decorators import login_required
 from .models import Student
 from django.http import JsonResponse
 from tuition.models import TuitionPayment
+from api.views import resolve_tuition_fee
 from .forms import StudentEnrollmentForm
 from sales.models import Sale, SaleItem
 from products.models import Product
@@ -28,17 +29,13 @@ def get_tuition_fee(student):
 
     Tuition Logic (from enrollment form):
     - New students: 0 tuition
-    - Continuing/ALS Graduate: Full tuition
-    - Transferee: 70% of full tuition
+    - Continuing/ALS Graduate: Full configured fee
+    - Transferee: 70% of full configured fee
     - College: Use custom_tuition_fee or 0
-    """
-    # Base tuition rates
-    TUITION_RATES = {
-        'SHS': 11000,
-        'BUN': 16000,
-        'COL': 0,
-    }
 
+    Fees come from the TuitionFeeStructure table (managed in Settings >
+    Tuition Fees). Returns 0 when nothing is configured - it never guesses.
+    """
     # For College, use custom tuition if set
     if student.level_type == "COL":
         if hasattr(student, 'custom_tuition_fee') and student.custom_tuition_fee:
@@ -49,15 +46,22 @@ def get_tuition_fee(student):
     if hasattr(student, 'custom_tuition_fee') and student.custom_tuition_fee:
         return float(student.custom_tuition_fee)
 
-    base_tuition = TUITION_RATES.get(student.level_type, 0)
+    if student.level_type == "SHS":
+        grade_label = f"Grade {student.shs_grade}" if student.shs_grade else "Grade 11"
+    else:
+        grade_label = "2nd Year" if str(student.college_year) == "2" else "1st Year"
+
+    base_tuition = resolve_tuition_fee(student.level_type, grade_label)
     enrollment_status = getattr(student, 'enrollment_status', 'New')
 
     if enrollment_status == 'New':
         return 0
-    elif enrollment_status == 'Transferee':
-        return round(base_tuition * 0.7)
-    else:  # Continuing, ALS Graduate
-        return base_tuition
+    if not base_tuition:
+        return 0
+    if enrollment_status == 'Transferee':
+        return round(float(base_tuition) * 0.7)
+    # Continuing, ALS Graduate
+    return float(base_tuition)
 
 
 def get_tuition_breakdown(student):
@@ -285,38 +289,39 @@ def enroll_student(request):
                 else:
                     student.tuition_balance = 0
 
-            elif enrollment_status == "Continuing":
-                # Continuing students pay based on level type
-                if level_type == "SHS":
-                    student.tuition_balance = 11000
-                elif level_type == "COL":
-                    student.tuition_balance = 0  # College students manual entry
-                elif level_type == "BUN":
-                    student.tuition_balance = 16000
-                else:
-                    student.tuition_balance = 0
+            elif enrollment_status in ("Continuing", "ALS Graduate"):
+                # Full configured fee for the level + grade level.
+                grade_label = (
+                    f"Grade {student.shs_grade}"
+                    if level_type == "SHS" and student.shs_grade
+                    else (
+                        f"{student.college_year}nd Year"
+                        if level_type in ("BUN", "COL")
+                        and str(student.college_year) == "2"
+                        else "1st Year"
+                    )
+                )
+                fee = resolve_tuition_fee(level_type, grade_label)
+                # Continuing/ALS with no fee configured stays at 0 rather than
+                # silently assuming a hardcoded amount.
+                student.tuition_balance = float(fee) if fee else 0
+                if not student.custom_tuition_fee and fee:
+                    student.custom_tuition_fee = fee
 
             elif enrollment_status == "Transferee":
-                # Transferee students pay discounted rate (approximately 70% of full tuition)
-                if level_type == "SHS":
-                    student.tuition_balance = 7700  # 70% of 11000
-                elif level_type == "COL":
-                    student.tuition_balance = 0  # College students manual entry
-                elif level_type == "BUN":
-                    student.tuition_balance = 11200  # 70% of 16000
-                else:
-                    student.tuition_balance = 0
-
-            elif enrollment_status == "ALS Graduate":
-                # ALS graduates pay full tuition (same as New)
-                if level_type == "SHS":
-                    student.tuition_balance = 11000
-                elif level_type == "COL":
-                    student.tuition_balance = 0  # College students manual entry
-                elif level_type == "BUN":
-                    student.tuition_balance = 16000
-                else:
-                    student.tuition_balance = 0
+                # 70% of the configured fee for the level + grade level.
+                grade_label = (
+                    f"Grade {student.shs_grade}"
+                    if level_type == "SHS" and student.shs_grade
+                    else (
+                        f"{student.college_year}nd Year"
+                        if level_type in ("BUN", "COL")
+                        and str(student.college_year) == "2"
+                        else "1st Year"
+                    )
+                )
+                fee = resolve_tuition_fee(level_type, grade_label)
+                student.tuition_balance = float(fee * Decimal("0.7")) if fee else 0
 
             student.save()
             messages.success(request, "Student enrolled successfully!")
@@ -587,20 +592,15 @@ def upload_students(request):
                         # Custom tuition provided
                         try:
                             tuition_balance = float(tuition)
-                        except ValueError:
+                        except (ValueError, TypeError):
                             errors.append(f"Row {row_num}: Invalid tuition value '{tuition}'")
                             continue
                     else:
-                        # Auto-calculate based on level type and enrollment status
-                        if enrollment_status in ["Transferee", "ALS Graduate"]:
-                            tuition_balance = 0  # Transferee/ALS don't auto-pay, manual entry
-                        elif level_type == "BUN":
-                            tuition_balance = 16000
-                        elif level_type == "SHS":
-                            tuition_balance = 11000
-                        elif level_type == "COL":
-                            tuition_balance = 0
-                    
+                        # No Tuition column value: leave at 0. Tuition is
+                        # assigned manually per student afterwards rather than
+                        # inferred from level type.
+                        tuition_balance = 0
+
                     # Determine SHS grade
                     shs_grade = None
                     if level_type == "SHS":

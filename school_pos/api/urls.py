@@ -14,6 +14,7 @@ from .views import (
     PaymentViewSet,
     StudentChargeViewSet,
     AssessmentTypeViewSet,
+    TuitionFeeStructureViewSet,
     StudentAssessmentViewSet,
     AssessmentPaymentViewSet,
     EducationalTourViewSet,
@@ -39,6 +40,7 @@ router.register(r"products", ProductViewSet, basename="products")
 router.register(r"sales", SaleViewSet, basename="sales")
 router.register(r"payments", PaymentViewSet, basename="payments")
 router.register(r"charges", StudentChargeViewSet, basename="charges")
+router.register(r"tuition-fees", TuitionFeeStructureViewSet, basename="tuition-fees")
 router.register(r"tuition-payments", TuitionPaymentViewSet, basename="tuition-payments")
 
 # Assessment endpoints

@@ -27,7 +27,7 @@ class Command(BaseCommand):
             "Track/Course Code", "Section",
 
             # Financial Information
-            "Tuition Fee (SHS: 11000, BUN: 16000)",
+            "Tuition Fee (leave blank for 0; assign manually)",
 
             # Other
             "Enrollment Status"
@@ -68,7 +68,7 @@ class Command(BaseCommand):
                 "123 Sample St., Manila", "09171234567", "juan@example.com",
                 "Maria Dela Cruz", "Mother", "09181234567",
                 "SHS", "11", "STEM", "Einstein",
-                "11000",  # Tuition for Grade 11
+                "",  # Tuition for Grade 11
                 "New"
             ],
             [
@@ -77,7 +77,7 @@ class Command(BaseCommand):
                 "234 Main St., Pasig", "09171234571", "carlos@example.com",
                 "Elena Lopez", "Mother", "09181234571",
                 "SHS", "11", "STEM", "Einstein",
-                "11000",
+                "",
                 "New"
             ],
             [
@@ -86,7 +86,7 @@ class Command(BaseCommand):
                 "345 Oak Ave., Makati", "09171234572", "sofia@example.com",
                 "Roberto Alvarez", "Father", "09181234572",
                 "SHS", "11", "ABM", "Galileo",
-                "11000",
+                "",
                 "Continuing"
             ],
             [
@@ -95,7 +95,7 @@ class Command(BaseCommand):
                 "456 Pine Rd., Taguig", "09171234573", "miguel@example.com",
                 "Carmen Rodriguez", "Mother", "09181234573",
                 "SHS", "11", "HUMSS", "Newton",
-                "11000",
+                "",
                 "Transferee"
             ],
             [
@@ -104,7 +104,7 @@ class Command(BaseCommand):
                 "567 Elm St., Paranaque", "09171234574", "isabella@example.com",
                 "Fernando Torres", "Father", "09181234574",
                 "SHS", "11", "GAS", "Darwin",
-                "11000",
+                "",
                 "New"
             ],
             # Grade 12 students with tuition
@@ -114,7 +114,7 @@ class Command(BaseCommand):
                 "456 Sample Ave., Quezon City", "09181234568", "maria@example.com",
                 "Jose Garcia", "Father", "09191234568",
                 "SHS", "12", "HUMSS", "Newton",
-                "11000",  # Tuition for Grade 12
+                "",  # Tuition for Grade 12
                 "Continuing"
             ],
             [
@@ -123,7 +123,7 @@ class Command(BaseCommand):
                 "678 Maple Dr., Mandaluyong", "09171234575", "diego@example.com",
                 "Patricia Fernandez", "Mother", "09181234575",
                 "SHS", "12", "STEM", "Einstein",
-                "11000",
+                "",
                 "Continuing"
             ],
             [
@@ -132,7 +132,7 @@ class Command(BaseCommand):
                 "789 Cedar Ln., Pasay", "09171234576", "gabriela@example.com",
                 "Ricardo Mendoza", "Father", "09181234576",
                 "SHS", "12", "ABM", "Galileo",
-                "11000",
+                "",
                 "Continuing"
             ],
             [
@@ -141,7 +141,7 @@ class Command(BaseCommand):
                 "890 Birch Ave., San Juan", "09171234577", "lucas@example.com",
                 "Victoria Castillo", "Mother", "09181234577",
                 "SHS", "12", "TVL", "Edison",
-                "11000",
+                "",
                 "ALS Graduate"
             ],
             [
@@ -150,7 +150,7 @@ class Command(BaseCommand):
                 "901 Willow St., Marikina", "09171234578", "valentina@example.com",
                 "Javier Morales", "Father", "09181234578",
                 "SHS", "12", "HUMSS", "Newton",
-                "11000",
+                "",
                 "Continuing"
             ],
             # Bundled program students with tuition (16,000)
@@ -160,7 +160,7 @@ class Command(BaseCommand):
                 "321 University Rd., Makati", "09221234570", "ana@example.com",
                 "Carlos Ramos", "Father", "09231234570",
                 "BUN", "1", "BUNDLE", "Edison",
-                "16000",  # Tuition for bundled
+                "",  # Tuition for bundled
                 "New"
             ],
             [
@@ -169,7 +169,7 @@ class Command(BaseCommand):
                 "456 Bridge Rd., Caloocan", "09171234583", "daniel@example.com",
                 "Mercedes Ortiz", "Mother", "09181234583",
                 "BUN", "1", "BUNDLE", "Edison",
-                "16000",
+                "",
                 "New"
             ],
             [
@@ -178,7 +178,7 @@ class Command(BaseCommand):
                 "567 Highway Ave., Valenzuela", "09171234584", "emma@example.com",
                 "Francisco Ruiz", "Father", "09181234584",
                 "BUN", "2", "BUNDLE", "Edison",
-                "16000",
+                "",
                 "Continuing"
             ],
             [
@@ -187,7 +187,7 @@ class Command(BaseCommand):
                 "678 Central St., Malabon", "09171234585", "adrian@example.com",
                 "Teresa Herrera", "Mother", "09181234585",
                 "BUN", "1", "BUNDLE", "Edison",
-                "16000",
+                "",
                 "Transferee"
             ],
             [
@@ -196,7 +196,7 @@ class Command(BaseCommand):
                 "789 College St., Manila", "09201234569", "pedro@example.com",
                 "Ana Santos", "Mother", "09211234569",
                 "BUN", "1", "BUNDLE", "Edison",
-                "16000",
+                "",
                 "New"
             ],
             [
@@ -205,7 +205,7 @@ class Command(BaseCommand):
                 "012 University Blvd., BGC", "09171234579", "andrea@example.com",
                 "Manuel Jimenez", "Father", "09181234579",
                 "BUN", "2", "BUNDLE", "Edison",
-                "16000",
+                "",
                 "Continuing"
             ],
             [
@@ -214,7 +214,7 @@ class Command(BaseCommand):
                 "123 Campus Dr., Ortigas", "09171234580", "sebastian@example.com",
                 "Laura Navarro", "Mother", "09181234580",
                 "BUN", "1", "BUNDLE", "Edison",
-                "16000",
+                "",
                 "New"
             ]
         ]
