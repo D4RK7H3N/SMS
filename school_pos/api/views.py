@@ -1985,7 +1985,12 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
             if total_tuition == 0:
                 total_tuition = float(student.tuition_balance or 0) + amount_paid
             balance = total_tuition - amount_paid
+# Overpayment must not be silently discarded. balance stays clamped at 0 so
+            # existing consumers (settle flow, status) keep working, but the
+            # credit is reported separately instead of vanishing.
+            overpayment = 0
             if balance < 0:
+                overpayment = round(-balance, 2)
                 balance = 0
 
             status = "unpaid"
@@ -2009,6 +2014,7 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
                 "total_tuition": total_tuition,
                 "amount_paid": amount_paid,
                 "balance": balance,
+                "overpayment": overpayment,
                 "status": status,
                 "payment_count": pa.get("payment_count", 0),
                 "latest_payment_date": pa.get("latest_payment_date"),

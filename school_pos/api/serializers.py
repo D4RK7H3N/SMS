@@ -1038,6 +1038,10 @@ class TuitionRecordSerializer(serializers.Serializer):
     total_tuition = serializers.DecimalField(max_digits=10, decimal_places=2)
     amount_paid = serializers.DecimalField(max_digits=10, decimal_places=2)
     balance = serializers.DecimalField(max_digits=10, decimal_places=2)
+    # Amount paid beyond total_tuition. 0 when the account is not in credit.
+    overpayment = serializers.DecimalField(
+        max_digits=10, decimal_places=2, default=Decimal("0")
+    )
     status = serializers.CharField()
     payment_count = serializers.IntegerField()
     latest_payment_date = serializers.DateField(allow_null=True)
