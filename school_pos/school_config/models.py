@@ -97,7 +97,35 @@ class SchoolConfiguration(models.Model):
     student_id_prefix = models.CharField(
         max_length=10,
         default="STU",
-        help_text="Prefix for student IDs (e.g., 'STU' for STU-2024-001)"
+        help_text="Prefix for student IDs (e.g., 'STU' for STU-2024-001')"
+    )
+
+    # Student list / section list print layout. Stored as a JSON array of
+    # {"label": "...", "name": "..."} so the number of signatories is not
+    # fixed at three.
+    list_print_signatories = models.TextField(
+        blank=True,
+        null=True,
+        help_text=(
+            "JSON array of signatories printed at the bottom of student lists. "
+            'e.g. [{"label": "Adviser", "name": ""}, '
+            '{"label": "Department Head", "name": ""}, '
+            '{"label": "Principal/Director", "name": ""}]'
+        )
+    )
+    list_print_signature_label = models.CharField(
+        max_length=100,
+        default="Name and Signature",
+        blank=True,
+        help_text="Caption printed under each signature line",
+    )
+    list_print_show_generated_at = models.BooleanField(
+        default=True,
+        help_text="Print the 'Document generated on ...' timestamp",
+    )
+    list_print_show_signatures = models.BooleanField(
+        default=True,
+        help_text="Print the signature block at the bottom of student lists",
     )
 
     current_academic_year = models.CharField(

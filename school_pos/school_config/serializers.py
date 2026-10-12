@@ -1,6 +1,7 @@
 """
 Serializers for School Configuration API.
 """
+import json
 from urllib.parse import urlparse
 
 from django.conf import settings
@@ -20,6 +21,9 @@ class SchoolConfigurationSerializer(serializers.ModelSerializer):
     contact_info = serializers.CharField(source='get_contact_info', read_only=True)
     logo_url = serializers.SerializerMethodField()
     header_logo_url = serializers.SerializerMethodField()
+    # Stored as JSON text; exposed as a real list so the UI can bind to it
+    # directly and a malformed value can never reach the print templates.
+    list_print_signatories = serializers.SerializerMethodField()
 
     class Meta:
         model = SchoolConfiguration
@@ -45,6 +49,10 @@ class SchoolConfigurationSerializer(serializers.ModelSerializer):
             'header_logo_url',
             'receipt_header_text',
             'receipt_footer_text',
+            'list_print_signatories',
+            'list_print_signature_label',
+            'list_print_show_generated_at',
+            'list_print_show_signatures',
             'student_id_prefix',
             'current_academic_year',
             'facebook_url',
@@ -56,6 +64,36 @@ class SchoolConfigurationSerializer(serializers.ModelSerializer):
             'updated_at'
         ]
         read_only_fields = ['id', 'updated_at', 'full_address', 'contact_info']
+
+    def get_list_print_signatories(self, obj):
+        """Parse the stored JSON into a list of {label, name} dicts.
+
+        Returns an empty list rather than raising so a hand-edited or corrupt
+        value can never break the print view.
+        """
+        raw = (obj.list_print_signatories or "").strip()
+        if not raw:
+            return []
+        try:
+            data = json.loads(raw)
+        except (ValueError, TypeError):
+            return []
+        if not isinstance(data, list):
+            return []
+        out = []
+        for item in data:
+            if isinstance(item, str):
+                item = {"label": item}
+            if not isinstance(item, dict):
+                continue
+            label = str(item.get("label") or "").strip()
+            if not label:
+                continue
+            out.append({
+                "label": label,
+                "name": str(item.get("name") or "").strip(),
+            })
+        return out
 
     def _build_secure_url(self, request, url):
         """Build an absolute media URL from the canonical public origin.
@@ -95,6 +133,11 @@ class SchoolConfigurationSerializer(serializers.ModelSerializer):
 
 
 class SchoolConfigurationUpdateSerializer(serializers.ModelSerializer):
+    # Accepts a real list from the UI and stores it as JSON text.
+    list_print_signatories = serializers.JSONField(
+        required=False, allow_null=True
+    )
+
     class Meta:
         model = SchoolConfiguration
         fields = [
@@ -115,6 +158,9 @@ class SchoolConfigurationUpdateSerializer(serializers.ModelSerializer):
             'header_logo',
             'receipt_header_text',
             'receipt_footer_text',
+            'list_print_signature_label',
+            'list_print_show_generated_at',
+            'list_print_show_signatures',
             'student_id_prefix',
             'current_academic_year',
             'facebook_url',
@@ -122,4 +168,41 @@ class SchoolConfigurationUpdateSerializer(serializers.ModelSerializer):
             'instagram_url',
             'maintenance_mode',
             'maintenance_message',
+            'list_print_signatories',
         ]
+
+    def validate_list_print_signatories(self, value):
+        """Normalise to [{label, name}] and reject non-list / oversized input."""
+        if value in (None, ""):
+            return None
+        if not isinstance(value, list):
+            raise serializers.ValidationError(
+                "Must be a list of signatories, e.g. [{\"label\": \"Adviser\", \"name\": \"\"}]"
+            )
+        if len(value) > 8:
+            raise serializers.ValidationError("A maximum of 8 signatories is allowed.")
+        out = []
+        for item in value:
+            if isinstance(item, str):
+                item = {"label": item}
+            if not isinstance(item, dict):
+                raise serializers.ValidationError(
+                    "Each signatory must be an object with a 'label'."
+                )
+            label = str(item.get("label") or "").strip()
+            if not label:
+                continue
+            out.append({
+                "label": label[:100],
+                "name": str(item.get("name") or "").strip()[:200],
+            })
+        return json.dumps(out) if out else None
+
+    def create(self, validated_data):
+        return SchoolConfiguration.objects.create(**validated_data)
+
+    def update(self, instance, validated_data):
+        for field, value in validated_data.items():
+            setattr(instance, field, value)
+        instance.save()
+        return instance
