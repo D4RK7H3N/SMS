@@ -101,16 +101,16 @@ class SchoolConfiguration(models.Model):
     )
 
     # Student list / section list print layout. Stored as a JSON array of
-    # {"label": "...", "name": "..."} so the number of signatories is not
-    # fixed at three.
+    # {"label": "...", "name": "...", "section": "..."} so the number of
+    # signatories is not fixed at three. A signatory with an empty section
+    # applies to every section; one with a section only prints on that list.
     list_print_signatories = models.TextField(
         blank=True,
         null=True,
         help_text=(
             "JSON array of signatories printed at the bottom of student lists. "
-            'e.g. [{"label": "Adviser", "name": ""}, '
-            '{"label": "Department Head", "name": ""}, '
-            '{"label": "Principal/Director", "name": ""}]'
+            'e.g. [{"label": "Adviser", "name": "", "section": "Zephaniah"}, '
+            '{"label": "Principal/Director", "name": "", "section": ""}]'
         )
     )
     list_print_signature_label = models.CharField(

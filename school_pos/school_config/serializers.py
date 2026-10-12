@@ -92,6 +92,10 @@ class SchoolConfigurationSerializer(serializers.ModelSerializer):
             out.append({
                 "label": label,
                 "name": str(item.get("name") or "").strip(),
+                # Empty section means the signatory applies to every section
+                # (e.g. Principal/Director). Otherwise it only prints on the
+                # matching section's list.
+                "section": str(item.get("section") or "").strip(),
             })
         return out
 
@@ -195,6 +199,7 @@ class SchoolConfigurationUpdateSerializer(serializers.ModelSerializer):
             out.append({
                 "label": label[:100],
                 "name": str(item.get("name") or "").strip()[:200],
+                "section": str(item.get("section") or "").strip()[:100],
             })
         return json.dumps(out) if out else None
 
