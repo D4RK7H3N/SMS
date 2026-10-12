@@ -4,7 +4,7 @@ from students.models import Student, StudentDocument, StudentData
 from dorm.models import DormBuilding, DormRoom, DormAssignment, DormPayment
 from sales.models import Sale, SaleItem
 from products.models import Product
-from tuition.models import TuitionFeeStructure, TuitionPayment
+from tuition.models import TuitionPayment
 from assessment.models import AssessmentType, StudentAssessment, AssessmentPayment
 from tours.models import EducationalTour, TourEnrollment, TourPayment
 from graduation.models import GraduationEvent, StudentGraduation, GraduationPayment
@@ -260,21 +260,11 @@ class StudentSerializer(serializers.ModelSerializer):
         """Get the tuition fee for this student
 
         Calculated as: current balance + total payments made
-        Or from custom_tuition_fee / TuitionFeeStructure if set
+        Or from custom_tuition_fee if set.
         """
         # First check for custom tuition fee
         if obj.custom_tuition_fee:
             return float(obj.custom_tuition_fee)
-
-        # Check TuitionFeeStructure
-        try:
-            fee_structure = TuitionFeeStructure.objects.filter(
-                level_type=obj.level_type, is_active=True
-            ).first()
-            if fee_structure:
-                return float(fee_structure.base_fee)
-        except Exception:
-            pass
 
         # Calculate from balance + payments (backwards calculation)
         current_balance = float(obj.tuition_balance or 0)
@@ -1451,47 +1441,3 @@ class StudentChargeSerializer(serializers.ModelSerializer):
         charge.save(update_fields=["status"])
         return charge
 
-
-class TuitionFeeStructureSerializer(serializers.ModelSerializer):
-    """Serializer for the configurable per-level tuition fee structure."""
-
-    level_display = serializers.CharField(
-        source="get_level_type_display", read_only=True
-    )
-    valid_grades = serializers.SerializerMethodField()
-
-    class Meta:
-        model = TuitionFeeStructure
-        fields = [
-            "id",
-            "level_type",
-            "level_display",
-            "grade_level",
-            "valid_grades",
-            "base_fee",
-            "description",
-            "is_active",
-            "effective_date",
-            "created_at",
-            "updated_at",
-        ]
-        read_only_fields = ["created_at", "updated_at"]
-
-    def get_valid_grades(self, obj):
-        return TuitionFeeStructure.GRADES_BY_LEVEL.get(obj.level_type, [])
-
-    def validate(self, attrs):
-        level_type = attrs.get("level_type") or getattr(
-            self.instance, "level_type", None
-        )
-        grade_level = attrs.get("grade_level") or getattr(
-            self.instance, "grade_level", None
-        )
-        valid = TuitionFeeStructure.GRADES_BY_LEVEL.get(level_type, [])
-        if valid and grade_level not in valid:
-            raise serializers.ValidationError(
-                {
-                    "grade_level": f"{level_type} only supports: {', '.join(valid)}"
-                }
-            )
-        return attrs

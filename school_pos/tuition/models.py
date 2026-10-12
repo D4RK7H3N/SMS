@@ -9,28 +9,8 @@ class TuitionFeeStructure(models.Model):
         ("BUN", "Bundled"),
     ]
 
-    GRADE_CHOICES = [
-        ("Grade 11", "Grade 11"),
-        ("Grade 12", "Grade 12"),
-        ("1st Year", "1st Year"),
-        ("2nd Year", "2nd Year"),
-    ]
-
-    # Valid grade levels per level type. Only SHS and Bundled are supported;
-    # COL is kept for backwards compatibility with existing rows.
-    GRADES_BY_LEVEL = {
-        "SHS": ["Grade 11", "Grade 12"],
-        "BUN": ["1st Year", "2nd Year"],
-        "COL": ["1st Year", "2nd Year"],
-    }
-
-    level_type = models.CharField(max_length=3, choices=LEVEL_CHOICES)
-    grade_level = models.CharField(
-        max_length=20, choices=GRADE_CHOICES, default="Grade 11"
-    )
-    base_fee = models.DecimalField(
-        max_digits=10, decimal_places=2, help_text="Full/base tuition fee"
-    )
+    level_type = models.CharField(max_length=3, choices=LEVEL_CHOICES, unique=True)
+    base_fee = models.DecimalField(max_digits=10, decimal_places=2)
     description = models.TextField(blank=True, null=True)
     is_active = models.BooleanField(default=True)
     effective_date = models.DateField(default=timezone.localdate)
@@ -38,32 +18,10 @@ class TuitionFeeStructure(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["level_type", "grade_level"]
-        # One fee per level + grade level. Was unique=True on level_type alone,
-        # which allowed only a single fee for all of SHS or all of BUN.
-        constraints = [
-            models.UniqueConstraint(
-                fields=["level_type", "grade_level"], name="uniq_fee_level_grade"
-            )
-        ]
-
-    def clean(self):
-        from django.core.exceptions import ValidationError
-
-        valid = self.GRADES_BY_LEVEL.get(self.level_type, [])
-        if valid and self.grade_level not in valid:
-            raise ValidationError(
-                {
-                    "grade_level": f"{self.get_level_type_display()} only supports: "
-                    f"{', '.join(valid)}"
-                }
-            )
+        ordering = ["-effective_date"]
 
     def __str__(self):
-        return (
-            f"{self.get_level_type_display()} {self.grade_level} - "
-            f"₱{self.base_fee:,.2f}"
-        )
+        return f"{self.get_level_type_display()} - ₱{self.base_fee:,.2f}"
 
 
 class TuitionBreakdown(models.Model):

@@ -8,7 +8,6 @@ from django.contrib.auth.decorators import login_required
 from .models import Student
 from django.http import JsonResponse
 from tuition.models import TuitionPayment
-from api.views import resolve_tuition_fee
 from .forms import StudentEnrollmentForm
 from sales.models import Sale, SaleItem
 from products.models import Product
@@ -25,43 +24,15 @@ import json
 
 def get_tuition_fee(student):
     """
-    Calculate tuition fee based on level type and enrollment status.
+    Tuition fee for a student, taken from their own custom_tuition_fee.
 
-    Tuition Logic (from enrollment form):
-    - New students: 0 tuition
-    - Continuing/ALS Graduate: Full configured fee
-    - Transferee: 70% of full configured fee
-    - College: Use custom_tuition_fee or 0
-
-    Fees come from the TuitionFeeStructure table (managed in Settings >
-    Tuition Fees). Returns 0 when nothing is configured - it never guesses.
+    There is no fee lookup table - tuition is set per student at enrollment
+    (or via the Tuition column on bulk upload). Returns 0 when unset rather
+    than guessing an amount.
     """
-    # For College, use custom tuition if set
-    if student.level_type == "COL":
-        if hasattr(student, 'custom_tuition_fee') and student.custom_tuition_fee:
-            return float(student.custom_tuition_fee)
-        return 0
-
-    # Check if student has custom tuition set
     if hasattr(student, 'custom_tuition_fee') and student.custom_tuition_fee:
         return float(student.custom_tuition_fee)
-
-    if student.level_type == "SHS":
-        grade_label = f"Grade {student.shs_grade}" if student.shs_grade else "Grade 11"
-    else:
-        grade_label = "2nd Year" if str(student.college_year) == "2" else "1st Year"
-
-    base_tuition = resolve_tuition_fee(student.level_type, grade_label)
-    enrollment_status = getattr(student, 'enrollment_status', 'New')
-
-    if enrollment_status == 'New':
-        return 0
-    if not base_tuition:
-        return 0
-    if enrollment_status == 'Transferee':
-        return round(float(base_tuition) * 0.7)
-    # Continuing, ALS Graduate
-    return float(base_tuition)
+    return 0
 
 
 def get_tuition_breakdown(student):
@@ -289,39 +260,16 @@ def enroll_student(request):
                 else:
                     student.tuition_balance = 0
 
-            elif enrollment_status in ("Continuing", "ALS Graduate"):
-                # Full configured fee for the level + grade level.
-                grade_label = (
-                    f"Grade {student.shs_grade}"
-                    if level_type == "SHS" and student.shs_grade
-                    else (
-                        f"{student.college_year}nd Year"
-                        if level_type in ("BUN", "COL")
-                        and str(student.college_year) == "2"
-                        else "1st Year"
-                    )
-                )
-                fee = resolve_tuition_fee(level_type, grade_label)
-                # Continuing/ALS with no fee configured stays at 0 rather than
-                # silently assuming a hardcoded amount.
-                student.tuition_balance = float(fee) if fee else 0
-                if not student.custom_tuition_fee and fee:
-                    student.custom_tuition_fee = fee
-
-            elif enrollment_status == "Transferee":
-                # 70% of the configured fee for the level + grade level.
-                grade_label = (
-                    f"Grade {student.shs_grade}"
-                    if level_type == "SHS" and student.shs_grade
-                    else (
-                        f"{student.college_year}nd Year"
-                        if level_type in ("BUN", "COL")
-                        and str(student.college_year) == "2"
-                        else "1st Year"
-                    )
-                )
-                fee = resolve_tuition_fee(level_type, grade_label)
-                student.tuition_balance = float(fee * Decimal("0.7")) if fee else 0
+            # Continuing / ALS Graduate / Transferee: no fee lookup table, so
+            # tuition comes only from an explicitly entered amount. Without one
+            # the student starts at 0 and the fee is set on their record later.
+            if manual_tuition and manual_tuition != "0":
+                try:
+                    student.tuition_balance = float(manual_tuition)
+                except (ValueError, TypeError):
+                    student.tuition_balance = 0
+            else:
+                student.tuition_balance = 0
 
             student.save()
             messages.success(request, "Student enrolled successfully!")

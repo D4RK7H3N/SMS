@@ -7,9 +7,9 @@ class Command(BaseCommand):
     help = "Seed initial physical products"
 
     def handle(self, *args, **kwargs):
-        # Tuition fees are NOT seeded here - they live in the configurable
-        # TuitionFeeStructure table (Settings > Tuition Fees) and are managed
-        # per level + grade level. This command only seeds sellable items.
+        # Tuition fees are NOT seeded here - tuition is set per student at
+        # enrollment or via the Tuition column on bulk upload. This command
+        # only seeds sellable items.
         products = [
             {"name": "Uniform - SHS Male", "price": 500, "stock": 100},
             {"name": "Uniform - SHS Female", "price": 500, "stock": 100},
