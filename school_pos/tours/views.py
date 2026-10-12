@@ -263,12 +263,12 @@ def student_payment_detail(request, enrollment_id):
     
     payments = enrollment.payments.all().order_by('-payment_date')
     
-    # Calculate running balance
-    running_balance = enrollment.total_fee
+    # Calculate remaining balance
+    remaining_balance = enrollment.total_fee
     payments_with_balance = []
     for payment in payments:
-        payment.running_balance = running_balance - payment.amount
-        running_balance -= payment.amount
+        payment.remaining_balance = remaining_balance - payment.amount
+        remaining_balance -= payment.amount
         payments_with_balance.append(payment)
     
     # Determine if regular or bundled
@@ -354,12 +354,12 @@ def payment_receipt(request, payment_id):
     payment = get_object_or_404(TourPayment, id=payment_id)
     enrollment = payment.enrollment
     
-    # Calculate running balance
+    # Calculate remaining balance
     previous_payments = enrollment.payments.filter(
         payment_date__lt=payment.payment_date
     )
     previous_total = previous_payments.aggregate(Sum('amount'))['amount__sum'] or Decimal('0.00')
-    running_balance = enrollment.total_fee - previous_total - payment.amount
+    remaining_balance = enrollment.total_fee - previous_total - payment.amount
     
     is_regular = enrollment.student.current_grade_level == 'Grade 11'
     
@@ -368,7 +368,7 @@ def payment_receipt(request, payment_id):
         'enrollment': enrollment,
         'student': enrollment.student,
         'tour': enrollment.tour,
-        'running_balance': running_balance,
+        'remaining_balance': remaining_balance,
         'is_regular': is_regular,
         'student_type': 'Regular Student' if is_regular else 'Bundled Student',
     }

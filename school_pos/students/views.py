@@ -214,7 +214,7 @@ def tuition_payment(request, student_id):
     
 @login_required
 def tuition_receipt(request, payment_id):
-    """Printable tuition receipt with running balance"""
+    """Printable tuition receipt with remaining balance"""
     payment = get_object_or_404(TuitionPayment, id=payment_id)
     student = payment.student
 
@@ -713,12 +713,12 @@ def student_statement(request, student_id):
     # Calculate current balance
     balance = tuition_fee - total_paid
     
-    # Add running balance to each payment
-    running_balance = tuition_fee
+    # Add remaining balance to each payment
+    remaining_balance = tuition_fee
     payments_with_balance = []
     for payment in payments:
-        running_balance -= payment.amount
-        payment.running_balance = running_balance
+        remaining_balance -= payment.amount
+        payment.remaining_balance = remaining_balance
         payments_with_balance.append(payment)
     
     context = {

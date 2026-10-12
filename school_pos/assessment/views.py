@@ -84,12 +84,12 @@ def assessment_detail(request, assessment_id):
     # Get all payments
     payments = assessment.payments.all().order_by('-payment_date')
     
-    # Calculate running balance
-    running_balance = assessment.total_fee
+    # Calculate remaining balance
+    remaining_balance = assessment.total_fee
     payments_with_balance = []
     for payment in payments:
-        payment.running_balance = running_balance - payment.amount
-        running_balance -= payment.amount
+        payment.remaining_balance = remaining_balance - payment.amount
+        remaining_balance -= payment.amount
         payments_with_balance.append(payment)
     
     context = {
@@ -179,12 +179,12 @@ def payment_receipt(request, payment_id):
     payment = get_object_or_404(AssessmentPayment, id=payment_id)
     assessment = payment.assessment
     
-    # Calculate running balance at time of payment
+    # Calculate remaining balance at time of payment
     previous_payments = assessment.payments.filter(
         payment_date__lt=payment.payment_date
     )
     previous_total = previous_payments.aggregate(Sum('amount'))['amount__sum'] or 0
-    payment.running_balance = assessment.total_fee - previous_total - payment.amount
+    payment.remaining_balance = assessment.total_fee - previous_total - payment.amount
     
     context = {
         'payment': payment,
@@ -235,12 +235,12 @@ def assessment_statement(request, assessment_id):
     # Get all payments
     payments = assessment.payments.all().order_by('payment_date')
     
-    # Add running balance
-    running_balance = assessment.total_fee
+    # Add remaining balance
+    remaining_balance = assessment.total_fee
     payments_with_balance = []
     for payment in payments:
-        running_balance -= payment.amount
-        payment.running_balance = running_balance
+        remaining_balance -= payment.amount
+        payment.remaining_balance = remaining_balance
         payments_with_balance.append(payment)
     
     context = {

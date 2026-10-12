@@ -144,7 +144,7 @@ export async function recordPayment(request, env, ctx) {
 
 /**
  * GET /api/tuition/:studentId — Get tuition breakdown and payment history.
- * Returns: student info, tuition summary, payment list with running balance.
+ * Returns: student info, tuition summary, payment list with remaining balance.
  */
 export async function getTuitionBreakdown(request, env, ctx) {
   const studentId = request.params?.studentId;
@@ -181,11 +181,11 @@ export async function getTuitionBreakdown(request, env, ctx) {
        ORDER BY p.paid_at ASC`,
       t.id
     );
-    // Calculate running balance
-    let runningBalance = t.total_amount;
+    // Calculate remaining balance
+    let remainingBalance = t.total_amount;
     for (const pmt of payments || []) {
-      runningBalance -= pmt.amount;
-      pmt.running_balance = runningBalance;
+      remainingBalance -= pmt.amount;
+      pmt.remaining_balance = remainingBalance;
     }
     allPayments = allPayments.concat(payments || []);
   }
