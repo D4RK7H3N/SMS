@@ -135,7 +135,27 @@ class Student(models.Model):
         ("Drop-out", "Drop-out"),
         ("Transferred", "Transferred"),
     ]
+    BILLING_CATEGORY_CHOICES = [
+        ("Regular", "Regular (Non-ESC / Voucher)"),
+        ("ESC", "ESC (Senior High)"),
+        ("Discounted", "Discounted / Scholar"),
+        ("Complementary", "Complementary"),
+    ]
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="Active")
+    # Class adviser, shown on the cashier settlement panel.
+    adviser = models.CharField(
+        max_length=150,
+        blank=True,
+        null=True,
+        help_text="Class adviser",
+    )
+    # Drives the "Billing / Category" row on the cashier settlement panel.
+    billing_category = models.CharField(
+        max_length=20,
+        choices=BILLING_CATEGORY_CHOICES,
+        default="Regular",
+        help_text="Billing category",
+    )
     payment_details = models.TextField(blank=True, null=True)
     scholarship_discount = models.TextField(blank=True, null=True)
 

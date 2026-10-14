@@ -151,6 +151,8 @@ class StudentSerializer(serializers.ModelSerializer):
     track_name = serializers.SerializerMethodField()
     strand_name = serializers.SerializerMethodField()
     breakdown = serializers.SerializerMethodField()
+    billing_category_display = serializers.SerializerMethodField()
+    last_payment_date = serializers.SerializerMethodField()
     student_id = serializers.CharField(source="lrn", read_only=True)
     phone = serializers.CharField(source="contact_number", read_only=True)
     # Was `CharField(read_only=True)`, which made DRF silently DISCARD any
@@ -236,7 +238,27 @@ class StudentSerializer(serializers.ModelSerializer):
             "grade",
             "custom_tuition_fee",
             "breakdown",
+            # Cashier settlement panel context.
+            "adviser",
+            "billing_category",
+            "billing_category_display",
+            "last_payment_date",
         ]
+
+    def get_billing_category_display(self, obj):
+        return obj.get_billing_category_display()
+
+    def get_last_payment_date(self, obj):
+        """Most recent money movement for this student, or None.
+
+        Derived rather than stored so it can never go stale.
+        """
+        from django.db.models import Max
+
+        tuition = obj.tuition_payments.aggregate(m=Max("date"))["m"]
+        payment = obj.payments.aggregate(m=Max("created_at"))["m"]
+        candidates = [x for x in (tuition, payment) if x]
+        return max(candidates) if candidates else None
 
     def get_track_name(self, obj):
         """Get the track name from the strand relationship"""
@@ -573,6 +595,19 @@ class StudentDetailSerializer(serializers.ModelSerializer):
     phone = serializers.CharField(source="contact_number", read_only=True)
     guardian_phone = serializers.CharField(source="guardian_contact", read_only=True)
     enrollment_date = serializers.DateField(source="date_of_enrollment", read_only=True)
+    billing_category_display = serializers.SerializerMethodField()
+    last_payment_date = serializers.SerializerMethodField()
+
+    def get_billing_category_display(self, obj):
+        return obj.get_billing_category_display()
+
+    def get_last_payment_date(self, obj):
+        from django.db.models import Max
+
+        tuition = obj.tuition_payments.aggregate(m=Max("date"))["m"]
+        payment = obj.payments.aggregate(m=Max("created_at"))["m"]
+        candidates = [x for x in (tuition, payment) if x]
+        return max(candidates) if candidates else None
 
     # These fields are on the related StudentData model
     form_137_submitted = serializers.SerializerMethodField()
@@ -589,6 +624,9 @@ class StudentDetailSerializer(serializers.ModelSerializer):
             "address", "photo", "nationality", "blood_type",
             "level_type", "shs_grade", "college_year",
             "current_grade_level", "enrollment_status", "student_type", "status",
+            # Cashier settlement panel context.
+            "adviser", "billing_category", "billing_category_display",
+            "last_payment_date",
             "track_strand", "strand", "section",
             "course", "course_fk",
             "guardian_name", "guardian_phone", "guardian_contact",

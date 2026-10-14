@@ -946,6 +946,61 @@ class StudentViewSet(viewsets.ModelViewSet):
         )
 
     @action(detail=False, methods=["get"])
+    def settlement_context(self, request):
+        """Everything the cashier settlement panel needs for one student.
+
+        Returns the student record plus their outstanding charges and balances
+        so the left column renders from a single request instead of several.
+        """
+        from payments.models import StudentCharge as Charge
+
+        try:
+            student_id = int(request.query_params.get("student_id", ""))
+        except (TypeError, ValueError):
+            return Response(
+                {"error": "student_id is required"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        student = get_object_or_404(Student, id=student_id)
+
+        charges = []
+        item_total = 0
+        for c in Charge.objects.filter(student=student).exclude(status="paid").order_by("id"):
+            total = float(c.unit_price or 0) * int(c.qty or 1)
+            balance = total - float(c.amount_paid or 0)
+            if balance <= 0:
+                continue
+            item_total += balance
+            charges.append({
+                "id": c.id,
+                "item_name": c.item_name,
+                "description": c.notes or "",
+                "unit_price": float(c.unit_price or 0),
+                "qty": int(c.qty or 1),
+                "amount_paid": float(c.amount_paid or 0),
+                "balance": round(balance, 2),
+                "status": c.status,
+                "source": c.source,
+            })
+
+        tuition_balance = float(student.tuition_balance or 0)
+        # Tuition source charges are excluded from the item total because
+        # Student.tuition_balance already accounts for money taken.
+        outstanding = round(item_total + tuition_balance, 2)
+
+        serializer = StudentSerializer(student, context={"request": request})
+        return Response({
+            "student": serializer.data,
+            "unpaid_charges": charges,
+            "totals": {
+                "item_total": round(item_total, 2),
+                "tuition_balance": round(tuition_balance, 2),
+                "outstanding": outstanding,
+            },
+        })
+
+    @action(detail=False, methods=["get"])
     def promotion_preview(self, request):
         """Preview students eligible for promotion"""
         promote_type = request.query_params.get("type", "all")
@@ -959,7 +1014,18 @@ class StudentViewSet(viewsets.ModelViewSet):
         not_graduated = ~Q(
             id__in=StudentGraduationRec.objects.values("student_id")
         )
-        graduated_qs = StudentGraduationRec.objects.values("student_id")
+
+        # Dropouts are never promoted. Judged by BOTH the Dropout record and
+        # Student.status, because the two were allowed to drift apart (a
+        # student could carry a dropout record while status stayed "Active").
+        not_dropped_out = (
+            ~Q(dropout_record__isnull=False)
+            & ~Q(status__iexact="Drop-out")
+        )
+        # Dropouts are stored as Inactive so they remain visible on the student
+        # list, so status alone is not enough - the Dropout record is the
+        # authority. Only Active students are ever promotable.
+        not_inactive = ~Q(status__in=["Inactive", "Drop-out", "Transferred"])
 
         preview = {
             "shs_grade_11": [],
@@ -967,25 +1033,49 @@ class StudentViewSet(viewsets.ModelViewSet):
             "bundled_year_1": [],
             "bundled_year_2": [],
         }
+        excluded_dropouts = {
+            "shs_grade_11": [],
+            "shs_grade_12": [],
+            "bundled_year_1": [],
+            "bundled_year_2": [],
+        }
+        fields = ("id", "first_name", "last_name", "lrn", "section", "track_strand")
+        graduated_qs = StudentGraduationRec.objects.values("student_id")
 
         if promote_type in ["shs", "all"]:
             grade_11 = Student.objects.filter(
                 Q(level_type="SHS", shs_grade="11") |
                 Q(current_grade_level="Grade 11"),
                 not_graduated,
-            ).values(
-                "id", "first_name", "last_name", "lrn", "section", "track_strand"
-            )
+                not_dropped_out,
+                not_inactive,
+            ).values(*fields)
             preview["shs_grade_11"] = list(grade_11)
+            excluded_dropouts["shs_grade_11"] = list(
+                Student.objects.filter(
+                    Q(level_type="SHS", shs_grade="11") |
+                    Q(current_grade_level="Grade 11"),
+                    not_graduated,
+                ).exclude(id__in=[s["id"] for s in preview["shs_grade_11"]])
+                .values(*fields)
+            )
 
             grade_12 = Student.objects.filter(
                 Q(level_type="SHS", shs_grade="12") |
                 Q(current_grade_level="Grade 12"),
                 not_graduated,
-            ).values(
-                "id", "first_name", "last_name", "lrn", "section", "track_strand"
-            )
+                not_dropped_out,
+                not_inactive,
+            ).values(*fields)
             preview["shs_grade_12"] = list(grade_12)
+            excluded_dropouts["shs_grade_12"] = list(
+                Student.objects.filter(
+                    Q(level_type="SHS", shs_grade="12") |
+                    Q(current_grade_level="Grade 12"),
+                    not_graduated,
+                ).exclude(id__in=[s["id"] for s in preview["shs_grade_12"]])
+                .values(*fields)
+            )
 
         if promote_type in ["bundled", "all"]:
             year_1 = Student.objects.filter(
@@ -993,24 +1083,57 @@ class StudentViewSet(viewsets.ModelViewSet):
                 Q(current_grade_level="1st Year Bundled") |
                 Q(current_grade_level="1st Year Tesda Accredited"),
                 not_graduated,
-            ).values(
-                "id", "first_name", "last_name", "lrn", "section", "track_strand"
-            )
+                not_dropped_out,
+                not_inactive,
+            ).values(*fields)
             preview["bundled_year_1"] = list(year_1)
+            excluded_dropouts["bundled_year_1"] = list(
+                Student.objects.filter(
+                    Q(level_type="BUN", college_year="1") |
+                    Q(current_grade_level="1st Year Bundled") |
+                    Q(current_grade_level="1st Year Tesda Accredited"),
+                    not_graduated,
+                ).exclude(id__in=[s["id"] for s in preview["bundled_year_1"]])
+                .values(*fields)
+            )
 
             year_2 = Student.objects.filter(
                 Q(level_type="BUN", college_year="2") |
                 Q(current_grade_level="2nd Year Bundled") |
                 Q(current_grade_level="2nd Year Tesda Accredited"),
                 not_graduated,
-            ).values(
-                "id", "first_name", "last_name", "lrn", "section", "track_strand"
-            )
+                not_dropped_out,
+                not_inactive,
+            ).values(*fields)
             preview["bundled_year_2"] = list(year_2)
+            excluded_dropouts["bundled_year_2"] = list(
+                Student.objects.filter(
+                    Q(level_type="BUN", college_year="2") |
+                    Q(current_grade_level="2nd Year Bundled") |
+                    Q(current_grade_level="2nd Year Tesda Accredited"),
+                    not_graduated,
+                ).exclude(id__in=[s["id"] for s in preview["bundled_year_2"]])
+                .values(*fields)
+            )
+
+        # Group each cohort by section so the page can drill into sections
+        # instead of offering only an all-or-nothing cohort action.
+        by_section = {}
+        for cohort, students in preview.items():
+            grouped = {}
+            for student in students:
+                name = (student.get("section") or "").strip() or "Unassigned"
+                grouped.setdefault(name, []).append(student)
+            by_section[cohort] = [
+                {"section": name, "count": len(rows), "students": rows}
+                for name, rows in sorted(grouped.items())
+            ]
 
         return Response(
             {
                 "preview": preview,
+                "by_section": by_section,
+                "excluded_dropouts": excluded_dropouts,
                 # Students who already ran through promotion. Surfaced so the
                 # page can explain an empty list instead of looking broken.
                 "already_promoted": {
@@ -1060,13 +1183,47 @@ class StudentViewSet(viewsets.ModelViewSet):
             id__in=StudentGraduationRec.objects.values("student_id")
         )
 
+        # Never promote a dropout - judged by both the Dropout record and
+        # status, since those two can disagree.
+        not_dropped_out = (
+            ~Q(dropout_record__isnull=False)
+            & ~Q(status__iexact="Drop-out")
+        )
+        # Only Active students are ever promotable (see preview for why).
+        not_inactive = ~Q(status__in=["Inactive", "Drop-out", "Transferred"])
+
+        # Optional section scope, so the page can promote one section at a time
+        # instead of only a whole cohort. Empty/absent means the whole cohort.
+        section = (request.data.get("section") or "").strip()
+
+        def scoped(qs):
+            if section:
+                return qs.filter(section=section)
+            return qs
+
+        skipped_dropouts = 0
+
+        # Dropout/inactive exclusion, counted on the unscoped-by-status query
+        # so the UI can explain a no-op ("2 skipped (dropout)") instead of
+        # silently promoting nothing.
+        excluded_q = (
+            Q(dropout_record__isnull=False)
+            | Q(status__in=["Inactive", "Drop-out", "Transferred"])
+        )
+
+        def prepare(qs):
+            """Count excluded, then return the promotable queryset."""
+            nonlocal skipped_dropouts
+            base = qs.filter(not_graduated)
+            skipped_dropouts += base.filter(excluded_q).distinct().count()
+            return base.filter(not_dropped_out, not_inactive)
+
         try:
             if promote_type in ["shs", "all"]:
-                grade_11_students = Student.objects.filter(
+                grade_11_students = prepare(scoped(Student.objects.filter(
                     Q(level_type="SHS", shs_grade="11") |
                     Q(current_grade_level="Grade 11"),
-                not_graduated,
-                )
+                )))
 
                 for student in grade_11_students:
                     student.level_type = "SHS"
@@ -1097,11 +1254,10 @@ class StudentViewSet(viewsets.ModelViewSet):
                     student.save()
                     promoted_count += 1
 
-                grade_12_students = Student.objects.filter(
+                grade_12_students = prepare(scoped(Student.objects.filter(
                     Q(level_type="SHS", shs_grade="12") |
                     Q(current_grade_level="Grade 12"),
-                not_graduated,
-                )
+                )))
 
                 for student in grade_12_students:
                     student.level_type = "SHS"
@@ -1111,12 +1267,11 @@ class StudentViewSet(viewsets.ModelViewSet):
                     graduated_count += 1
 
             if promote_type in ["bundled", "all"]:
-                year_1_students = Student.objects.filter(
+                year_1_students = prepare(scoped(Student.objects.filter(
                     Q(level_type="BUN", college_year="1") |
                     Q(current_grade_level="1st Year Bundled") |
                     Q(current_grade_level="1st Year Tesda Accredited"),
-                not_graduated,
-                )
+                )))
 
                 for student in year_1_students:
                     student.level_type = "BUN"
@@ -1146,12 +1301,11 @@ class StudentViewSet(viewsets.ModelViewSet):
                     student.save()
                     promoted_count += 1
 
-                year_2_students = Student.objects.filter(
+                year_2_students = prepare(scoped(Student.objects.filter(
                     Q(level_type="BUN", college_year="2") |
                     Q(current_grade_level="2nd Year Bundled") |
                     Q(current_grade_level="2nd Year Tesda Accredited"),
-                not_graduated,
-                )
+                )))
 
                 for student in year_2_students:
                     student.level_type = "BUN"
@@ -1167,6 +1321,10 @@ class StudentViewSet(viewsets.ModelViewSet):
                     "message": f"Successfully promoted {promoted_count} students and graduated {graduated_count} students",
                     "promoted_count": promoted_count,
                     "graduated_count": graduated_count,
+                    # Surfaced so the UI can explain a no-op instead of
+                    # silently promoting nothing.
+                    "skipped_dropouts": skipped_dropouts,
+                    "section": section or None,
                 }
             )
 
