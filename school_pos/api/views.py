@@ -3996,19 +3996,25 @@ class RevenueViewSet(viewsets.ViewSet):
         date_to = request.query_params.get("date_to", "")
         report_type = request.query_params.get("type", "all")
 
-        # Parse dates and set defaults
+        # Parse dates and set defaults.
+        # These boundaries must be LOCAL dates. USE_TZ=True means a
+        # `created_at__date` lookup buckets rows by TIME_ZONE (Asia/Manila),
+        # while timezone.now() is UTC - so computing "today" from UTC made
+        # every sale after 16:00 Manila land on tomorrow's bucket and fall
+        # outside the window. Local dates keep the two in step.
+        local_today = timezone.localtime().date()
+
         if date_from:
             start_date = datetime.strptime(date_from, "%Y-%m-%d").date()
         else:
-            today = timezone.now().date()
-            start_date = today.replace(day=1)
+            start_date = local_today.replace(day=1)
             date_from = start_date.strftime("%Y-%m-%d")
 
         if date_to:
             end_date = datetime.strptime(date_to, "%Y-%m-%d").date()
             end_date = end_date + timedelta(days=1)
         else:
-            end_date = timezone.now().date() + timedelta(days=1)
+            end_date = local_today + timedelta(days=1)
             date_to = (end_date - timedelta(days=1)).strftime("%Y-%m-%d")
 
         # Initialize data
