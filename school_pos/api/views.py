@@ -3561,11 +3561,15 @@ class RevenueViewSet(viewsets.ViewSet):
 
         revenue_list = []
 
-        # Get POS payments with sale items (only completed, and only those with actual sales)
-        pos_payments = (
-            Payment.objects.filter(status="completed", sale__isnull=False)
-            .select_related("sale", "sale__student")
-            .prefetch_related("sale__items__product")
+        # POS transactions come from the Sale itself, not from Payment rows
+        # that happen to point at one. The Cashier records a product sale
+        # directly, so keying off a linked Payment meant every uniform and
+        # supplies sale was absent from this dashboard entirely even though
+        # the money was taken. Only sales that actually collected money count.
+        pos_sales = (
+            Sale.objects.filter(amount_paid__gt=0)
+            .select_related("student")
+            .prefetch_related("items__product")
         )
 
         # Get tuition payments
@@ -3599,34 +3603,34 @@ class RevenueViewSet(viewsets.ViewSet):
             | Q(payment_type__isnull=True, sale__isnull=True, is_walk_in=False)
         ).select_related("student")
 
-        # Filter POS payments (only those with a sale - actual POS transactions)
+        # Filter POS sales
         if revenue_type == "" or revenue_type == "pos":
             if search_query:
-                pos_payments = pos_payments.filter(
-                    Q(sale__customer_name__icontains=search_query)
-                    | Q(sale__student__first_name__icontains=search_query)
-                    | Q(sale__student__last_name__icontains=search_query)
-                    | Q(sale__student__lrn__icontains=search_query)
-                )
+                pos_sales = pos_sales.filter(
+                    Q(customer_name__icontains=search_query)
+                    | Q(student__first_name__icontains=search_query)
+                    | Q(student__last_name__icontains=search_query)
+                    | Q(student__lrn__icontains=search_query)
+                    | Q(items__product__name__icontains=search_query)
+                ).distinct()
             if payment_method:
-                pos_payments = pos_payments.filter(payment_method=payment_method)
+                pos_sales = pos_sales.filter(payment_method__iexact=payment_method)
             if date_from:
-                pos_payments = pos_payments.filter(created_at__date__gte=date_from)
+                pos_sales = pos_sales.filter(created_at__date__gte=date_from)
             if date_to:
-                pos_payments = pos_payments.filter(created_at__date__lte=date_to)
+                pos_sales = pos_sales.filter(created_at__date__lte=date_to)
 
-            for payment in pos_payments:
-                customer = ""
-                if payment.sale.student:
-                    customer = f"{payment.sale.student.first_name} {payment.sale.student.last_name}"
-                elif payment.sale.customer_name:
-                    customer = payment.sale.customer_name
+            for sale in pos_sales:
+                if sale.student:
+                    customer = f"{sale.student.first_name} {sale.student.last_name}"
+                elif sale.customer_name:
+                    customer = sale.customer_name
                 else:
                     customer = "Walk-in Customer"
 
                 # Get product details
                 products_list = []
-                for item in payment.sale.items.all():
+                for item in sale.items.all():
                     if item.product:
                         product_name = item.product.name
                     else:
@@ -3639,18 +3643,19 @@ class RevenueViewSet(viewsets.ViewSet):
                             "name": product_name,
                             "quantity": item.quantity,
                             "price": float(item.price),
+                            "size": item.size,
                         }
                     )
 
                 revenue_list.append(
                     {
-                        "id": payment.id,
+                        "id": sale.id,
                         "type": "POS",
-                        "date": payment.created_at.isoformat(),
+                        "date": sale.created_at.isoformat(),
                         "customer": customer,
-                        "amount": float(payment.amount),
-                        "method": payment.payment_method,
-                        "reference": _or_no(payment.reference_number, payment.created_at, payment.id),
+                        "amount": float(sale.amount_paid),
+                        "method": sale.payment_method,
+                        "reference": "-",
                         "products": products_list,
                     }
                 )
@@ -3910,8 +3915,12 @@ class RevenueViewSet(viewsets.ViewSet):
         # Sort by date (newest first)
         revenue_list = sorted(revenue_list, key=lambda x: x["date"], reverse=True)
 
-        # Calculate totals
-        total_pos = Payment.objects.filter(status="completed", sale__isnull=False).aggregate(Sum("amount"))["amount__sum"] or 0
+        # Calculate totals.
+        # POS totals come from Sale.amount_paid so they match the transaction
+        # list above; a linked-Payment basis excluded every cashier sale.
+        # Uses the same filtered querysets as the list so the date range,
+        # search and type filters apply to the figures, not just the rows.
+        total_pos = pos_sales.aggregate(t=Sum("amount_paid"))["t"] or 0
         total_tuition = (
             TuitionPayment.objects.aggregate(Sum("amount"))["amount__sum"] or 0
         )
@@ -3941,7 +3950,7 @@ class RevenueViewSet(viewsets.ViewSet):
         )
 
         # Count transactions
-        pos_count = Payment.objects.filter(status="completed", sale__isnull=False).count()
+        pos_count = pos_sales.count()
         tuition_count = TuitionPayment.objects.count()
         assessment_count = AssessmentPayment.objects.count()
         dorm_count = DormPayment.objects.count()
