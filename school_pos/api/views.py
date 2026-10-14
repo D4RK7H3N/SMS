@@ -3655,7 +3655,9 @@ class RevenueViewSet(viewsets.ViewSet):
                         "customer": customer,
                         "amount": float(sale.amount_paid),
                         "method": sale.payment_method,
-                        "reference": "-",
+                        # The cashier's OR number; null only for sales
+                        # recorded before it was stored.
+                        "reference": sale.receipt_number or "-",
                         "products": products_list,
                     }
                 )
@@ -4039,7 +4041,9 @@ class RevenueViewSet(viewsets.ViewSet):
         if report_type in ["all", "pos"]:
             pos_sales_query = (
                 Sale.objects.filter(
-                    created_at__date__gte=start_date, created_at__date__lt=end_date
+                    amount_paid__gt=0,
+                    created_at__date__gte=start_date,
+                    created_at__date__lt=end_date,
                 )
                 .select_related("student")
                 .prefetch_related("payments", "items__product")
@@ -4081,15 +4085,17 @@ class RevenueViewSet(viewsets.ViewSet):
                         "id": sale.id,
                         "date": sale.created_at.isoformat(),
                         "customer": customer,
-                        "amount": float(sale.total),
+                        # amount_paid, not total: these must agree with
+                        # /api/revenue/, which reports cash actually taken.
+                        "amount": float(sale.amount_paid),
                         "method": payment_method,
-                        "reference": "-",
+                        "reference": sale.receipt_number or "-",
                         "products": products_list,
                     }
                 )
 
             pos_sales_total = (
-                pos_sales_query.aggregate(total=Sum("total"))["total"] or 0
+                pos_sales_query.aggregate(total=Sum("amount_paid"))["total"] or 0
             )
         else:
             pos_sales_total = 0

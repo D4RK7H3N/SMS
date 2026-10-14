@@ -18,6 +18,12 @@ class Sale(models.Model):
         related_name='sales'
     )
     customer_name = models.CharField(max_length=255, null=True, blank=True)
+    # The customer-facing OR number, e.g. OR-20261015-00001. The cashier
+    # mints this in the browser, so it has to be handed to the backend or the
+    # sale is recorded with no reference and Revenue shows a blank.
+    receipt_number = models.CharField(
+        max_length=50, null=True, blank=True, db_index=True
+    )
     total = models.DecimalField(max_digits=10, decimal_places=2)
     amount_paid = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
     payment_status = models.CharField(max_length=20, choices=PAYMENT_STATUS_CHOICES, default='unpaid')

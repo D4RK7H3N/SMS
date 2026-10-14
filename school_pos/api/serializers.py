@@ -876,6 +876,7 @@ class SaleSerializer(serializers.ModelSerializer):
             "student",
             "student_name",
             "customer_name",
+            "receipt_number",
             "total",
             "amount_paid",
             "balance",
@@ -911,6 +912,10 @@ class SaleCreateSerializer(serializers.Serializer):
     customer_name = serializers.CharField(
         required=False, allow_blank=True, allow_null=True
     )
+    # The OR number the cashier minted for this transaction.
+    receipt_number = serializers.CharField(
+        required=False, allow_blank=True, allow_null=True, max_length=50
+    )
     items = serializers.ListField(child=serializers.DictField())
     total = serializers.DecimalField(max_digits=10, decimal_places=2)
     payment_method = serializers.CharField(required=False, default="cash")
@@ -932,6 +937,7 @@ class SaleCreateSerializer(serializers.Serializer):
         items_data = validated_data.pop("items", [])
         # `student` (cashier) takes precedence, then `student_id`.
         student_id = validated_data.pop("student", None) or validated_data.pop("student_id", None)
+        receipt_number = validated_data.pop("receipt_number", None) or None
         # Guard against a bad id so a typo is a validation error rather than
         # a 500 from the FK.
         if student_id is not None and not Student.objects.filter(id=student_id).exists():
@@ -958,6 +964,7 @@ class SaleCreateSerializer(serializers.Serializer):
             sale = Sale.objects.create(
                 student_id=student_id,
                 customer_name=customer_name,
+                receipt_number=receipt_number,
                 total=total,
                 amount_paid=amount_paid,
                 payment_status=payment_status,
