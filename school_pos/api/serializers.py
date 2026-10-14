@@ -905,6 +905,9 @@ class SaleCreateSerializer(serializers.Serializer):
     """Serializer for creating sales with items"""
 
     student_id = serializers.IntegerField(required=False, allow_null=True)
+    # The cashier sends `student`; other callers send `student_id`. Accept
+    # both so a real buyer is never silently downgraded to a walk-in.
+    student = serializers.IntegerField(required=False, allow_null=True, write_only=True)
     customer_name = serializers.CharField(
         required=False, allow_blank=True, allow_null=True
     )
@@ -927,7 +930,12 @@ class SaleCreateSerializer(serializers.Serializer):
         from decimal import Decimal
 
         items_data = validated_data.pop("items", [])
-        student_id = validated_data.pop("student_id", None)
+        # `student` (cashier) takes precedence, then `student_id`.
+        student_id = validated_data.pop("student", None) or validated_data.pop("student_id", None)
+        # Guard against a bad id so a typo is a validation error rather than
+        # a 500 from the FK.
+        if student_id is not None and not Student.objects.filter(id=student_id).exists():
+            raise serializers.ValidationError(f"Student {student_id} does not exist.")
         customer_name = validated_data.pop("customer_name", None)
         payment_method = validated_data.pop("payment_method", "cash")
         amount_paid = Decimal(str(validated_data.pop("amount_paid", 0) or 0))
