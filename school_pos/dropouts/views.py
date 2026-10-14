@@ -17,6 +17,17 @@ class DropoutViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+        """Default to CONFIRMED dropouts only.
+
+        Reinstated records are kept for history but are not "current"
+        dropouts, so they leave the list. Pass ?all=true to include them.
+        """
+        qs = Dropout.objects.all()
+        if self.request.query_params.get("all", "false").lower() != "true":
+            qs = qs.filter(status="confirmed")
+        return qs
+
+    def get_queryset(self):
         queryset = Dropout.objects.select_related('student').all()
 
         search = self.request.query_params.get('search', '')
@@ -52,14 +63,20 @@ class DropoutViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def reinstate(self, request, pk=None):
-        """Reinstate a dropout student to Active status"""
+        """Reinstate a dropout student to Active status.
+
+        The record is flagged rather than deleted so the dropout history
+        survives and a reinstated student stops blocking promotion.
+        """
         dropout = self.get_object()
         student = dropout.student
 
         student.status = 'Active'
         student.save()
 
-        dropout.delete()
+        dropout.status = 'reinstated'
+        dropout.reinstated_at = timezone.now()
+        dropout.save(update_fields=['status', 'reinstated_at', 'updated_at'])
 
         return Response({
             'success': True,

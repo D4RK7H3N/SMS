@@ -22,6 +22,8 @@ class DropoutSerializer(serializers.ModelSerializer):
             'track_strand',
             'enrollment_status',
             'dropout_date',
+            'status',
+            'reinstated_at',
             'last_grade_level',
             'last_section',
             'reason',

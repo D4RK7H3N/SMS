@@ -672,6 +672,7 @@ class StudentViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"])
     def reinstate(self, request, pk=None):
         """Reinstate a dropout student"""
+        from django.utils import timezone as _tz
         from dropouts.models import Dropout as DropoutRecord
 
         student = self.get_object()
@@ -679,9 +680,13 @@ class StudentViewSet(viewsets.ModelViewSet):
         student.status = "Active"
         student.save()
 
-        # Remove the paired Dropout record so the student leaves the
-        # dropout list entirely instead of lingering there as "Active".
-        DropoutRecord.objects.filter(student=student).delete()
+        # Flag the record as reinstated instead of deleting it. Deleting threw
+        # away the dropout history and made it impossible to tell a former
+        # dropout from a current one. A reinstated record no longer blocks
+        # promotion.
+        DropoutRecord.objects.filter(student=student).update(
+            status="reinstated", reinstated_at=_tz.now()
+        )
 
         return Response(
             {
@@ -1019,7 +1024,7 @@ class StudentViewSet(viewsets.ModelViewSet):
         # Student.status, because the two were allowed to drift apart (a
         # student could carry a dropout record while status stayed "Active").
         not_dropped_out = (
-            ~Q(dropout_record__isnull=False)
+            ~Q(dropout_record__status="confirmed")
             & ~Q(status__iexact="Drop-out")
         )
         # Dropouts are stored as Inactive so they remain visible on the student
@@ -1186,7 +1191,7 @@ class StudentViewSet(viewsets.ModelViewSet):
         # Never promote a dropout - judged by both the Dropout record and
         # status, since those two can disagree.
         not_dropped_out = (
-            ~Q(dropout_record__isnull=False)
+            ~Q(dropout_record__status="confirmed")
             & ~Q(status__iexact="Drop-out")
         )
         # Only Active students are ever promotable (see preview for why).
@@ -1205,9 +1210,10 @@ class StudentViewSet(viewsets.ModelViewSet):
 
         # Dropout/inactive exclusion, counted on the unscoped-by-status query
         # so the UI can explain a no-op ("2 skipped (dropout)") instead of
-        # silently promoting nothing.
+        # silently promoting nothing. Only a CONFIRMED dropout blocks; a
+        # reinstated record is history and the student is promotable again.
         excluded_q = (
-            Q(dropout_record__isnull=False)
+            Q(dropout_record__status="confirmed")
             | Q(status__in=["Inactive", "Drop-out", "Transferred"])
         )
 
