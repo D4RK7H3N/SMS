@@ -68,6 +68,18 @@ class SaleItem(models.Model):
     quantity = models.PositiveIntegerField()
     price = models.DecimalField(max_digits=10, decimal_places=2)
 
+    # Which size was sold, for sized products (uniforms). `variant` keeps the
+    # link for stock tracking; `size` is a snapshot so the receipt still reads
+    # correctly even if the variant row is later edited or deleted.
+    variant = models.ForeignKey(
+        'products.ProductVariant',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='sale_items'
+    )
+    size = models.CharField(max_length=20, null=True, blank=True)
+
     @property
     def subtotal(self):
         return self.price * self.quantity
@@ -78,6 +90,11 @@ class SaleItem(models.Model):
         if self.product:
             return self.product.name
         return self.custom_item_name or 'Custom Item'
+
+    @property
+    def label(self):
+        """Name plus size, for receipt and report lines."""
+        return f"{self.name} ({self.size})" if self.size else self.name
 
     def get_item_name(self):
         """Return product name or custom item name (method version for template/view compatibility)"""

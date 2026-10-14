@@ -1886,7 +1886,8 @@ class DormPaymentViewSet(viewsets.ModelViewSet):
 class ProductViewSet(viewsets.ModelViewSet):
     """Product CRUD operations"""
 
-    queryset = Product.objects.all()
+    # Ordered so DRF pagination is stable across pages.
+    queryset = Product.objects.all().order_by("name")
     serializer_class = ProductSerializer
     permission_classes = [IsAuthenticated]
 

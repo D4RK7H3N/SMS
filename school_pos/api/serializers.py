@@ -3,7 +3,7 @@ from django.db.models import Sum, Q
 from students.models import Student, StudentDocument, StudentData
 from dorm.models import DormBuilding, DormRoom, DormAssignment, DormPayment
 from sales.models import Sale, SaleItem
-from products.models import Product
+from products.models import Product, ProductVariant
 from tuition.models import TuitionPayment
 from assessment.models import AssessmentType, StudentAssessment, AssessmentPayment
 from tours.models import EducationalTour, TourEnrollment, TourPayment
@@ -813,10 +813,30 @@ class DormPaymentSerializer(serializers.ModelSerializer):
         )
 
 
+class ProductVariantSerializer(serializers.ModelSerializer):
+    """One size of a sized product."""
+
+    effective_price = serializers.DecimalField(
+        max_digits=10, decimal_places=2, read_only=True
+    )
+
+    class Meta:
+        model = ProductVariant
+        fields = ["id", "product", "size", "price", "stock", "effective_price"]
+        read_only_fields = ["product", "effective_price"]
+
+
 class ProductSerializer(serializers.ModelSerializer):
+    # Sizes so the cashier can render a size picker for sized items.
+    variants = ProductVariantSerializer(many=True, read_only=True)
+    total_stock = serializers.IntegerField(read_only=True)
+
     class Meta:
         model = Product
-        fields = ["id", "name", "price", "stock", "tuition_type"]
+        fields = [
+            "id", "name", "price", "stock", "category",
+            "is_sized", "variants", "total_stock",
+        ]
 
 
 class SaleItemSerializer(serializers.ModelSerializer):
@@ -832,7 +852,11 @@ class SaleItemSerializer(serializers.ModelSerializer):
             "quantity",
             "price",
             "subtotal",
+            "variant",
+            "size",
+            "label",
         ]
+        read_only_fields = ["label"]
 
     def get_product_name(self, obj):
         if obj.product:
@@ -936,7 +960,11 @@ class SaleCreateSerializer(serializers.Serializer):
 
             # Create sale items
             for item_data in items_data:
-                product_id = item_data.get("product_id")
+                # Accept both `product_id` and `product`; the cashier sends
+                # `product`. Falling back silently to a custom item used to
+                # record "Custom Item" and skip stock entirely.
+                product_id = item_data.get("product_id") or item_data.get("product")
+                variant_id = item_data.get("variant") or item_data.get("variant_id")
                 is_custom = item_data.get("is_custom", False)
 
                 if is_custom or not product_id:
@@ -951,19 +979,62 @@ class SaleCreateSerializer(serializers.Serializer):
                     )
                 else:
                     # Create regular sale item with product
-                    product = Product.objects.get(id=product_id)
+                    product = Product.objects.filter(id=product_id).first()
+                    if product is None:
+                        raise serializers.ValidationError(
+                            f"Product {product_id} does not exist."
+                        )
+                    variant = None
+                    if variant_id:
+                        variant = ProductVariant.objects.filter(
+                            id=variant_id, product=product
+                        ).first()
+                        if variant is None:
+                            raise serializers.ValidationError(
+                                f"Variant {variant_id} does not belong to "
+                                f"product '{product.name}'."
+                            )
+
+                    qty = int(item_data["quantity"])
+
+                    # Stock guard for sized products before we commit anything.
+                    if variant is not None and variant.stock is not None:
+                        if variant.stock < qty:
+                            raise serializers.ValidationError(
+                                f"Only {variant.stock} left of "
+                                f"'{product.name}' size {variant.size}."
+                            )
+                    elif not product.is_sized and product.stock is not None:
+                        if product.stock < qty:
+                            raise serializers.ValidationError(
+                                f"Only {product.stock} left of '{product.name}'."
+                            )
+
+                    # A sized product must be sold by its size, not off the
+                    # parent stock pool.
+                    size = (item_data.get("size") or (variant.size if variant else None))
+                    if product.is_sized and not size:
+                        raise serializers.ValidationError(
+                            f"'{product.name}' is a sized item - a size is required."
+                        )
 
                     SaleItem.objects.create(
                         sale=sale,
                         product=product,
-                        quantity=item_data["quantity"],
+                        variant=variant,
+                        size=size,
+                        quantity=qty,
                         price=item_data["price"],
                     )
 
                     # Update stock if tracking is enabled
-                    if product.stock is not None:
-                        product.stock = max(0, product.stock - item_data["quantity"])
-                        product.save()
+                    if variant is not None:
+                        if variant.stock is not None:
+                            variant.stock = max(0, variant.stock - qty)
+                            variant.save(update_fields=["stock"])
+                    elif not product.is_sized and product.stock is not None:
+                        product.stock = max(0, product.stock - qty)
+                        product.save(update_fields=["stock"])
 
         return sale
 
