@@ -994,6 +994,19 @@ class StudentViewSet(viewsets.ModelViewSet):
         # Student.tuition_balance already accounts for money taken.
         outstanding = round(item_total + tuition_balance, 2)
 
+        # The cashier settles tuition through the tuition endpoint, which takes
+        # the running total to bring the account up to rather than the amount
+        # taken now. It needs the fee and what has already been paid, so both
+        # are published here. paid is summed from the payment rows rather than
+        # read off Student.tuition_balance, which is a denormalised cache and
+        # can drift from the rows that Revenue and the SOA actually read.
+        from django.db.models import Sum as _Sum
+        tuition_paid = float(
+            TuitionPayment.objects.filter(student=student)
+            .aggregate(_s=_Sum("amount"))["_s"] or 0
+        )
+        tuition_fee = float(student.custom_tuition_fee or 0) or round(tuition_paid + tuition_balance, 2)
+
         serializer = StudentSerializer(student, context={"request": request})
         return Response({
             "student": serializer.data,
@@ -1002,6 +1015,8 @@ class StudentViewSet(viewsets.ModelViewSet):
                 "item_total": round(item_total, 2),
                 "tuition_balance": round(tuition_balance, 2),
                 "outstanding": outstanding,
+                "tuition_fee": round(tuition_fee, 2),
+                "tuition_paid": round(tuition_paid, 2),
             },
         })
 
