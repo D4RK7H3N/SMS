@@ -998,9 +998,6 @@ class StudentViewSet(viewsets.ModelViewSet):
             })
 
         tuition_balance = float(student.tuition_balance or 0)
-        # Tuition source charges are excluded from the item total because
-        # Student.tuition_balance already accounts for money taken.
-        outstanding = round(item_total + tuition_balance, 2)
 
         # The cashier settles tuition through the tuition endpoint, which takes
         # the running total to bring the account up to rather than the amount
@@ -1015,13 +1012,29 @@ class StudentViewSet(viewsets.ModelViewSet):
         )
         tuition_fee = float(student.custom_tuition_fee or 0) or round(tuition_paid + tuition_balance, 2)
 
+        # The tuition figure the cashier sees must come from the same rows
+        # Revenue and the SOA read. When a fee is configured the due amount is
+        # fee minus what the rows say has been paid; the cache is trusted only
+        # when no fee is set, in which case fee - paid collapses to it anyway.
+        # Returning the raw cache here is what made the Tuition line read
+        # 0.00 for students whose balance was never written back to.
+        if student.custom_tuition_fee:
+            tuition_due = round(max(tuition_fee - tuition_paid, 0.0), 2)
+        else:
+            tuition_due = tuition_balance
+        # Tuition source charges are excluded from the item total because
+        # tuition_due already accounts for money taken.
+        outstanding = round(item_total + tuition_due, 2)
+
         serializer = StudentSerializer(student, context={"request": request})
         return Response({
             "student": serializer.data,
             "unpaid_charges": charges,
             "totals": {
                 "item_total": round(item_total, 2),
-                "tuition_balance": round(tuition_balance, 2),
+                # Authoritative tuition due (fee - paid from the rows), not the
+                # raw cache - see the comment above.
+                "tuition_balance": tuition_due,
                 "outstanding": outstanding,
                 "tuition_fee": round(tuition_fee, 2),
                 "tuition_paid": round(tuition_paid, 2),
