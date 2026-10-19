@@ -11,6 +11,7 @@ from django.db.models import Q, Sum
 from django.shortcuts import get_object_or_404
 from django.contrib.auth.password_validation import validate_password
 from importlib import import_module
+from django.core.exceptions import ObjectDoesNotExist
 from django.core.exceptions import ValidationError as DjangoValidationError
 import logging
 from datetime import datetime
@@ -1026,10 +1027,30 @@ class StudentViewSet(viewsets.ModelViewSet):
         # tuition_due already accounts for money taken.
         outstanding = round(item_total + tuition_due, 2)
 
+        # Per-quarter tuition breakdown, so the cashier can show what the fee
+        # is made of without opening another page. OneToOne, so it is simply
+        # absent for students who have no breakdown row yet.
+        breakdown_payload = None
+        try:
+            bd = student.tuition_breakdown
+            breakdown_payload = {
+                "academic_year": bd.academic_year,
+                "quarters": [
+                    {"label": "1st Quarter", "amount": float(bd.first_quarter or 0)},
+                    {"label": "2nd Quarter", "amount": float(bd.second_quarter or 0)},
+                    {"label": "3rd Quarter", "amount": float(bd.third_quarter or 0)},
+                    {"label": "4th Quarter", "amount": float(bd.fourth_quarter or 0)},
+                ],
+                "total": float(bd.total),
+            }
+        except ObjectDoesNotExist:
+            pass
+
         serializer = StudentSerializer(student, context={"request": request})
         return Response({
             "student": serializer.data,
             "unpaid_charges": charges,
+            "tuition_breakdown": breakdown_payload,
             "totals": {
                 "item_total": round(item_total, 2),
                 # Authoritative tuition due (fee - paid from the rows), not the
