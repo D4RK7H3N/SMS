@@ -10,6 +10,7 @@ from django.contrib.auth.models import User
 from django.db.models import Q, Sum
 from django.shortcuts import get_object_or_404
 from django.contrib.auth.password_validation import validate_password
+from importlib import import_module
 from django.core.exceptions import ValidationError as DjangoValidationError
 import logging
 from datetime import datetime
@@ -3689,6 +3690,8 @@ class RevenueViewSet(viewsets.ViewSet):
                 revenue_list.append(
                     {
                         "id": sale.id,
+                        "kind": "sale",
+                        "entry_id": f"sale-{sale.id}",
                         "type": "POS",
                         "date": sale.created_at.isoformat(),
                         "customer": customer,
@@ -3722,6 +3725,8 @@ class RevenueViewSet(viewsets.ViewSet):
                 revenue_list.append(
                     {
                         "id": payment.id,
+                        "kind": "tuition",
+                        "entry_id": f"tuition-{payment.id}",
                         "type": "Tuition",
                         "date": payment.date.isoformat(),
                         "customer": customer,
@@ -3770,6 +3775,8 @@ class RevenueViewSet(viewsets.ViewSet):
                 revenue_list.append(
                     {
                         "id": payment.id,
+                        "kind": "assessment",
+                        "entry_id": f"assessment-{payment.id}",
                         "type": "Assessment",
                         "date": payment.payment_date.isoformat(),
                         "customer": customer,
@@ -3812,6 +3819,8 @@ class RevenueViewSet(viewsets.ViewSet):
                 revenue_list.append(
                     {
                         "id": payment.id,
+                        "kind": "dorm",
+                        "entry_id": f"dorm-{payment.id}",
                         "type": "Dorm",
                         "date": payment.payment_date.isoformat(),
                         "customer": customer,
@@ -3850,6 +3859,8 @@ class RevenueViewSet(viewsets.ViewSet):
                 revenue_list.append(
                     {
                         "id": payment.id,
+                        "kind": "tour",
+                        "entry_id": f"tour-{payment.id}",
                         "type": "Tour",
                         "date": payment.payment_date.isoformat(),
                         "customer": customer,
@@ -3896,6 +3907,8 @@ class RevenueViewSet(viewsets.ViewSet):
                 revenue_list.append(
                     {
                         "id": payment.id,
+                        "kind": "graduation",
+                        "entry_id": f"graduation-{payment.id}",
                         "type": "Graduation",
                         "date": payment.payment_date.isoformat(),
                         "customer": customer,
@@ -3937,6 +3950,8 @@ class RevenueViewSet(viewsets.ViewSet):
                 revenue_list.append(
                     {
                         "id": payment.id,
+                        "kind": "payment",
+                        "entry_id": f"payment-{payment.id}",
                         "type": payment.payment_type or "General",
                         "date": payment.created_at.isoformat(),
                         "customer": customer,
@@ -4035,6 +4050,97 @@ class RevenueViewSet(viewsets.ViewSet):
                 },
             }
         )
+
+    # Map a revenue row's `kind` to the model that actually stores it. Revenue
+    # aggregates seven different tables and every one of them numbers its rows
+    # from 1, so a bare id is ambiguous - id 5 could be a payment or a sale.
+    REVENUE_ENTRY_MODELS = {
+        "sale": ("sales.models", "Sale"),
+        "payment": ("payments.models", "Payment"),
+        "tuition": ("tuition.models", "TuitionPayment"),
+        "assessment": ("assessment.models", "AssessmentPayment"),
+        "dorm": ("dorm.models", "DormPayment"),
+        "tour": ("tours.models", "TourPayment"),
+        "graduation": ("graduation.models", "GraduationPayment"),
+    }
+
+    def _resolve_entry(self, request):
+        """Resolve ?kind=&id= to a model instance, or return an error Response."""
+        kind = request.query_params.get("kind") or request.data.get("kind")
+        raw_id = request.query_params.get("id") or request.data.get("id")
+        target = self.REVENUE_ENTRY_MODELS.get(kind)
+        if target is None:
+            return None, Response(
+                {"error": f"Unknown revenue entry kind '{kind}'."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            pk = int(raw_id)
+        except (TypeError, ValueError):
+            return None, Response(
+                {"error": "A numeric id is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        module_path, model_name = target
+        model = getattr(import_module(module_path), model_name)
+        obj = model.objects.filter(pk=pk).first()
+        if obj is None:
+            return None, Response(
+                {"error": f"No {kind} entry with id {pk}."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return obj, None
+
+    @action(detail=False, methods=["patch", "delete"], url_path="entry")
+    def entry(self, request):
+        """Edit or remove a single revenue entry, addressed by ?kind=&id=.
+
+        One action rather than two: separate @action methods sharing a
+        url_path collide on the same route and DRF silently keeps only one, so
+        PATCH came back 405 Method Not Allowed.
+
+        PATCH corrects descriptive fields. The amount is deliberately not
+        editable - changing it would rewrite financial history with no
+        matching payment row, so a wrong amount should be deleted and
+        re-entered instead.
+        DELETE removes a mistyped entry; it disappears from Revenue, the
+        cashier ledger and the SOA payment history together.
+        """
+        obj, error = self._resolve_entry(request)
+        if error:
+            return error
+
+        kind = request.query_params.get("kind") or request.data.get("kind")
+
+        if request.method == "DELETE":
+            label = getattr(obj, "item_name", None) or str(obj)
+            obj.delete()
+            # Through the logger, not print(): the Windows console codepage
+            # cannot encode the peso sign in a label, which raised
+            # UnicodeEncodeError AFTER the delete had committed - so the
+            # caller saw a 500 for a deletion that had actually happened.
+            logger.info("[revenue] %s deleted %s entry %r", request.user, kind, label)
+            return Response({"success": True, "kind": kind, "deleted": True})
+
+        changed = {}
+        for field in ("payment_method", "method", "notes", "remarks",
+                      "reference_number", "payment_type", "status"):
+            if field in request.data and hasattr(obj, field):
+                value = request.data[field]
+                setattr(obj, field, value)
+                changed[field] = value
+        if not changed:
+            return Response(
+                {"error": "No editable fields supplied."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        obj.save()
+        return Response({
+            "success": True,
+            "kind": kind,
+            "id": obj.pk,
+            "changed": changed,
+        })
 
     @action(detail=False, methods=["get"])
     def report(self, request):
