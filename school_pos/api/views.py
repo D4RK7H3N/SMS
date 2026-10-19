@@ -2219,6 +2219,23 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
                         status=status.HTTP_400_BAD_REQUEST,
                     )
 
+                # This branch serves two callers that mean different things by
+                # `amount_paid`:
+                #   * enrollment  - a brand-new fee, so `paid` IS this payment
+                #   * settle/retop - an existing fee, and `paid` is the running
+                #                    total to bring the account up to
+                # Writing the cumulative figure straight into a new row
+                # double-counted it: 8,500 already paid with 3,500 left,
+                # settling "in full" added a row of 12,000 instead of 3,500,
+                # so the account read 20,500 paid against a 12,000 fee and
+                # showed a phantom 8,500 overpayment on the SOA.
+                already_paid = TuitionPayment.objects.filter(
+                    student=student
+                ).aggregate(_s=Sum("amount"))["_s"] or Decimal("0")
+                this_payment = (paid - already_paid) if already_paid > 0 else paid
+                if this_payment < 0:
+                    this_payment = Decimal("0")
+
                 student.tuition_balance = total - paid
                 student.custom_tuition_fee = total
                 if school_year:
@@ -2226,7 +2243,7 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
                 student.save()
 
                 # Create an initial payment record if amount_paid > 0
-                if paid > 0:
+                if this_payment > 0:
                     method_map = {
                         "cash": "Cash", "gcash": "GCash", "check": "Bank Transfer",
                         "bank_transfer": "Bank Transfer", "card": "Credit/Debit Card",
@@ -2241,7 +2258,7 @@ class TuitionPaymentViewSet(viewsets.ModelViewSet):
                             pass
                     payment = TuitionPayment.objects.create(
                         student=student,
-                        amount=paid,
+                        amount=this_payment,
                         method=method,
                         reference_number=ref_number,
                         payment_date=parsed_payment_date,
