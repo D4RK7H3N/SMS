@@ -647,6 +647,13 @@ class StudentViewSet(viewsets.ModelViewSet):
             defaults={
                 "dropout_date": request.data.get("dropout_date")
                 or timezone.now().date(),
+                # Reinstatement keeps the row for history rather than deleting
+                # it, and Dropout.student is OneToOne, so a student who leaves
+                # again reuses the same row. Without resetting these the record
+                # would stay 'reinstated': invisible in the dropouts list and
+                # still promotable, while Student.status said 'Drop-out'.
+                "status": "confirmed",
+                "reinstated_at": None,
                 # Capture where they were at the time, before any later edits.
                 "last_grade_level": (
                     request.data.get("last_grade_level")

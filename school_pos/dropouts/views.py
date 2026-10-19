@@ -17,18 +17,20 @@ class DropoutViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        """Default to CONFIRMED dropouts only.
+        """Confirmed dropouts by default, with the existing filters applied.
 
-        Reinstated records are kept for history but are not "current"
-        dropouts, so they leave the list. Pass ?all=true to include them.
+        Reinstatement flags the record 'reinstated' instead of deleting it so
+        the history survives. Those rows are history, not current dropouts, so
+        they stay out of the default list; pass ?all=true to include them.
+
+        This used to be two separate get_queryset methods - a later one
+        silently overrode the status filter, so reinstated students kept
+        showing on the dropouts list.
         """
-        qs = Dropout.objects.all()
-        if self.request.query_params.get("all", "false").lower() != "true":
-            qs = qs.filter(status="confirmed")
-        return qs
-
-    def get_queryset(self):
         queryset = Dropout.objects.select_related('student').all()
+
+        if self.request.query_params.get('all', 'false').lower() != 'true':
+            queryset = queryset.filter(status='confirmed')
 
         search = self.request.query_params.get('search', '')
         level_type = self.request.query_params.get('level_type', '')
