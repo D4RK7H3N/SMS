@@ -3060,6 +3060,22 @@ class AssessmentPaymentViewSet(viewsets.ModelViewSet):
         try:
             assessment = StudentAssessment.objects.get(id=assessment_id)
             amount = Decimal(str(amount))
+
+            # Same guards the tour-payments endpoint applies: no zero or
+            # negative collections, and never more than the outstanding
+            # balance.
+            if amount <= 0:
+                return Response(
+                    {"error": "Payment amount must be greater than 0"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if amount > assessment.balance:
+                return Response(
+                    {
+                        "error": f"Payment amount (₱{amount:.2f}) exceeds remaining balance (₱{assessment.balance:.2f})"
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
         except StudentAssessment.DoesNotExist:
             return Response(
                 {"error": "Assessment not found"}, status=status.HTTP_404_NOT_FOUND
@@ -3443,7 +3459,11 @@ class TourPaymentViewSet(viewsets.ModelViewSet):
 
     def create(self, request, *args, **kwargs):
         """Create tour payment"""
-        enrollment_id = request.data.get("enrollment_id")
+        # Accept both spellings callers have used; ToursPage sends
+        # tour_enrollment, older payloads enrollment_id.
+        enrollment_id = request.data.get("enrollment_id") or request.data.get(
+            "tour_enrollment"
+        )
         amount = request.data.get("amount")
 
         if not enrollment_id or not amount:
@@ -3486,7 +3506,9 @@ class TourPaymentViewSet(viewsets.ModelViewSet):
             tour=enrollment.tour,
             student=enrollment.student,
             amount=amount,
-            method=request.data.get("method", "Cash"),
+            # Callers send payment_method (the shared payment modal); the
+            # legacy field name here is method.
+            method=request.data.get("method") or request.data.get("payment_method", "Cash"),
             reference_number=request.data.get("reference_number", ""),
             received_by=request.data.get("received_by", request.user.username),
             remarks=request.data.get("remarks", ""),
