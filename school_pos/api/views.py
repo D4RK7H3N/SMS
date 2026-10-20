@@ -130,6 +130,11 @@ class LoginViewSet(viewsets.ViewSet):
                     "user": {
                         "id": user.id,
                         "username": user.username,
+                        # Profile name travels with every login so printed
+                        # documents can use it as the prepared-by name
+                        # without a separate profile fetch.
+                        "first_name": user.first_name,
+                        "last_name": user.last_name,
                         "email": user.email,
                         "is_staff": user.is_staff,
                         "is_superuser": user.is_superuser,
